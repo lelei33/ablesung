@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>ablesung</Name>
+  <Repository>ghcr.io/lelei33/ablesung:latest</Repository>
+  <Registry>https://github.com/lelei33/ablesung/pkgs/container/ablesung</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Overview>Zählerstände erfassen, Verbrauch und Kosten auswerten. Nur für das Heimnetz.</Overview>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/lelei33/ablesung/main/app/static/icon.png</Icon>
+  <Config Name="Port" Target="8080" Default="8086" Mode="tcp" Description="Adresse der App im Heimnetz" Type="Port" Display="always" Required="true" Mask="false">8086</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/ablesung" Mode="rw" Description="Datenbank, Fotos und Sicherungen" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/ablesung</Config>
+  <Config Name="Passwort" Target="APP_PASSWORT" Default="" Description="Gemeinsames Passwort für die App" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Home Assistant Adresse" Target="HA_URL" Default="" Description="Zum Beispiel http://homeassistant.local:8123. Leer lassen, um alles von Hand einzutragen." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="Home Assistant Zugangsschlüssel" Target="HA_TOKEN" Default="" Description="Langlebiger Zugangsschlüssel eines Benutzers ohne Adminrechte" Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Claude Zugangsschlüssel" Target="CLAUDE_TOKEN" Default="" Description="Optional. Langer Zufallstext, mit dem Claude lesen und Preise eintragen darf. Leer lassen schaltet den Zugang ab." Type="Variable" Display="always" Required="false" Mask="true"/>
+</Container>

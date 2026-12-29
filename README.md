@@ -1,0 +1,71 @@
+# Ablesung
+
+WebApp für einen Haushalt: Zählerstände monatlich erfassen, Fotos ablegen, Verbrauch und Kosten berechnen. Strom, Einspeisung und PV kommen auf Wunsch aus Home Assistant.
+
+Die App ist für das Heimnetz gedacht. Sie gehört nicht offen ins Internet, von unterwegs bitte per VPN.
+
+## Einrichten auf Unraid
+
+1. `unraid/ablesung.xml` auf dem Server nach `/boot/config/plugins/dockerMan/templates-user/my-ablesung.xml` kopieren.
+2. Unter **Docker > Add Container** die Vorlage `ablesung` wählen.
+3. Passwort eintragen, dazu bei Bedarf Adresse und Zugangsschlüssel von Home Assistant. **Apply** startet die App auf Port 8086.
+
+| Variable | Bedeutung |
+|---|---|
+| `APP_PASSWORT` | Pflicht. Gemeinsames Passwort |
+| `HA_URL`, `HA_TOKEN` | Optional. Adresse und langlebiger Zugangsschlüssel von Home Assistant |
+| `CLAUDE_TOKEN` | Optional. Zugang, der alles lesen und nur Preise eintragen darf |
+
+## Daten übernehmen
+
+Zähler, Preise und Sensornamen stehen in einer Startdatei, die zusammen mit der bisherigen Excel unter **Daten** hochgeladen wird. Den Aufbau der Excel zeigt `tests/beispiel.py`. Die Startdatei enthält private Angaben und gehört nicht in dieses Repository.
+
+```json
+{
+  "zaehler": [
+    {"art": "wasser", "nummer": "ALT-1", "eingebaut": "2024-01-01", "start": 0, "ausgebaut": "2025-06-10", "ende": 500},
+    {"art": "wasser", "nummer": "NEU-1", "eingebaut": "2025-06-10", "start": 0, "ungenau": false}
+  ],
+  "staende": [{"art": "wasser", "datum": "2025-07-01", "stand": 8, "notiz": "ersetzt den Wert aus der Excel"}],
+  "preise": [
+    {"art": "wasser", "ab": "2024-01-01", "bis": null, "arbeit": 1.5, "grund": 120, "grund_je": "jahr", "mwst": 7, "quelle": "Preisblatt"}
+  ],
+  "ha": {
+    "strom": "sensor.bezug", "strom_probe": "sensor.bezug_zweitzaehler",
+    "einspeisung": "sensor.einspeisung", "einspeisung_probe": "sensor.einspeisung_zweitzaehler",
+    "pv": "sensor.pv", "wallbox": "sensor.wallbox", "wp": ["sensor.klima_1", "sensor.klima_2"]
+  },
+  "pv_formel": {"faktor": 1, "abzug": 0}
+}
+```
+
+- Arten: `wasser`, `garten`, `waerme`, `strom`, `einspeisung`, `pv`
+- Preise sind netto, `mwst` steht in Prozent. Ein Preis gilt von einem Monatsersten bis zu einem Monatsletzten. Fernwärme braucht immer ein `bis`.
+- PV je Monat: Wert aus Home Assistant × `faktor` − `abzug`
+
+## Sicherung
+
+Die App legt täglich eine Kopie der Datenbank unter `backup/` im Datenordner ab und behält die letzten 30. Diese Kopien liegen auf demselben Server, und Fotos sind nicht darin. Darum den ganzen Datenordner zusätzlich an einen anderen Ort sichern.
+
+Zurückspielen, mit dem gewünschten Datum in der vorletzten Zeile:
+
+```bash
+docker stop ablesung
+cd /mnt/user/appdata/ablesung
+mkdir -p ersetzt && mv ablesung.db* ersetzt/
+cp backup/ablesung-2027-01-31.db ablesung.db && chown 99:100 ablesung.db
+docker start ablesung
+```
+
+## Ältere Version
+
+Jede Version bleibt unter ihrem kurzen Commit-Namen abrufbar. Dazu im Container bei **Repository** `:latest` durch zum Beispiel `:1a2b3c4` ersetzen. Vorher den Datenordner sichern.
+
+## Entwickeln
+
+```bash
+uv run pytest
+APP_PASSWORT=test DATA_DIR=data uv run python -m app.main
+```
+
+Danach läuft die App unter http://localhost:8080. Jede Änderung auf `main` wird getestet, als Image gebaut und nach `ghcr.io` veröffentlicht. Beispieldaten in den Tests sind erfunden.
