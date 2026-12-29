@@ -1,0 +1,24 @@
+[project]
+name = "ablesung"
+version = "0.1.0"
+description = "Zählerstände erfassen, Verbrauch und Kosten auswerten"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "python-multipart",
+  "httpx",
+  "openpyxl",
+  "pillow",
+  "pillow-heif",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
