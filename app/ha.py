@@ -1,14 +1,20 @@
 """Liest Langzeitstatistik aus Home Assistant. Schreibt dort nichts."""
 import datetime as dt
+import json
+import logging
+import re
+from contextlib import contextmanager
 from zoneinfo import ZoneInfo
 
-import httpx
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
 
 from app.pruefung import Hinweis
 from app.zaehler import zahl
 
 ZONE = ZoneInfo("Europe/Berlin")
 GEGENPROBE_KWH = 2
+LUECKE = dt.timedelta(days=1)     # so viel darf am Anfang und Ende eines Monats fehlen
 
 
 def _zeitpunkt(wert) -> dt.datetime:
@@ -22,43 +28,65 @@ def _mitternacht(datum: dt.date) -> dt.datetime:
     return dt.datetime.combine(datum, dt.time(), ZONE)
 
 
+class _Abgelehnt(Exception):
+    """Home Assistant nimmt den Zugangsschlüssel nicht an."""
+
+
+class _Abfragefehler(Exception):
+    """Angemeldet, aber die Abfrage wurde abgewiesen."""
+
+
 class HA:
-    def __init__(self, url: str, token: str, client: httpx.Client | None = None):
-        self.wurzel = url.rstrip("/") + "/api/"
-        self.url = url.rstrip("/") + "/api/services/recorder/get_statistics?return_response"
-        self.kopf = {"Authorization": f"Bearer {token}"}
-        self.client = client or httpx.Client(timeout=10)
+    """Nutzt die WebSocket-Schnittstelle: Die gleiche Abfrage über REST verlangt Adminrechte."""
+
+    def __init__(self, url: str, token: str):
+        self.url = re.sub(r"^http", "ws", url.strip().rstrip("/")) + "/api/websocket"
+        self.token = token
         self.fehler: str | None = None
         self.ausgefallen = False        # nach dem ersten Ausfall nicht für jeden Sensor erneut warten
+
+    @contextmanager
+    def _verbunden(self):
+        with connect(self.url, open_timeout=5, close_timeout=2, max_size=2**24, proxy=None) as ws:
+            json.loads(ws.recv(timeout=10))
+            ws.send(json.dumps({"type": "auth", "access_token": self.token}))
+            if json.loads(ws.recv(timeout=10))["type"] != "auth_ok":
+                raise _Abgelehnt
+            yield ws
 
     def pruefe_zugang(self) -> str:
         """Kurzer Zustand für die Statusanzeige."""
         try:
-            code = self.client.get(self.wurzel, headers=self.kopf).status_code
-        except (httpx.HTTPError, httpx.InvalidURL):
+            with self._verbunden():
+                return "verbunden"
+        except _Abgelehnt:
+            return "Zugangsschlüssel abgelehnt"
+        except (OSError, WebSocketException, ValueError, KeyError, TypeError):
             return "nicht erreichbar"
-        return "verbunden" if code == 200 else "Zugangsschlüssel abgelehnt" if code in (401, 403) else "nicht erreichbar"
 
     def _statistik(self, sensoren: list[str], von: dt.datetime, bis: dt.datetime, feld: str) -> dict | None:
         """{Sensor: [(Beginn, Wert)]} oder None, wenn HA nicht antwortet."""
         if self.ausgefallen:
             return None
         try:
-            antwort = self.client.post(self.url, headers=self.kopf, json={
-                "start_time": von.isoformat(), "end_time": bis.isoformat(), "statistic_ids": sensoren,
-                "period": "hour", "types": [feld]})
-            if antwort.status_code in (401, 403):
-                self.fehler = "Home Assistant lehnt den Zugangsschlüssel ab."
-                self.ausgefallen = True
-                return None
-            antwort.raise_for_status()
-            roh = antwort.json()["service_response"]["statistics"]
+            with self._verbunden() as ws:
+                ws.send(json.dumps({"id": 1, "type": "recorder/statistics_during_period",
+                                    "start_time": von.isoformat(), "end_time": bis.isoformat(),
+                                    "statistic_ids": sensoren, "period": "hour", "types": [feld]}))
+                antwort = json.loads(ws.recv(timeout=10))
+            if not antwort["success"]:
+                raise _Abfragefehler
             return {s: [(_zeitpunkt(z["start"]), z[feld]) for z in zeilen if z.get(feld) is not None]
-                    for s, zeilen in roh.items()}
-        except (httpx.HTTPError, httpx.InvalidURL):
-            self.fehler = "Home Assistant ist nicht erreichbar."
-        except (KeyError, TypeError, ValueError, AttributeError):
+                    for s, zeilen in antwort["result"].items()}
+        except _Abgelehnt:
+            self.fehler = "Home Assistant lehnt den Zugangsschlüssel ab."
+        except _Abfragefehler:
+            self.fehler = "Home Assistant hat die Abfrage abgewiesen."
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
             self.fehler = "Home Assistant hat unverständlich geantwortet."
+        except (OSError, WebSocketException, ValueError):
+            self.fehler = "Home Assistant ist nicht erreichbar."
+        logging.warning(self.fehler)
         self.ausgefallen = True
         return None
 
@@ -83,9 +111,13 @@ class HA:
             return None
         summe = 0.0
         for sensor in sensoren:
-            werte = [wert for beginn, wert in daten.get(sensor, []) if a <= beginn < b]
+            zeilen = [(beginn, wert) for beginn, wert in daten.get(sensor, []) if a <= beginn < b]
+            werte = [wert for _, wert in zeilen]
             if not werte:
                 self.fehler = f"Für {sensor} gibt es in diesem Monat keine Werte."
+                return None
+            if zeilen[0][0] - a > LUECKE or b - zeilen[-1][0] > LUECKE:
+                self.fehler = f"Für {sensor} ist nicht der ganze Monat aufgezeichnet."
                 return None
             summe += sum(werte)
         return round(summe, 3)

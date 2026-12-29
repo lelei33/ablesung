@@ -245,3 +245,13 @@ def test_garten_warnt_auch_nach_einer_ablesung_zwischendurch(garten):
     setze_stand(garten, "garten", D("2026-12-01"), 118, "hand")
     assert pruefe(garten, "garten", D("2027-02-01"), 121) == []
     assert [x.code for x in pruefe(garten, "garten", D("2027-02-01"), 1200)] == ["ungewoehnlich"]
+
+
+def test_neu_laden_meldet_fehlgeschlagenen_abruf(daten):
+    """Die gespeicherten Werte bleiben stehen, also muss der Fehler sichtbar sein."""
+    kaputt = HAErsatz()
+    kaputt.fehler = "Home Assistant lehnt den Zugangsschlüssel ab."
+    m = monat.maske(daten, kaputt, D("2026-03-01"), neu_laden=True)
+    assert feld(m, "strom")["wert"] == 1180 and m["ha_fehler"] == kaputt.fehler
+    assert monat.maske(daten, None, D("2026-03-01"), neu_laden=True)["ha_fehler"]
+    assert monat.maske(daten, None, D("2026-02-01"))["ha_fehler"] is None

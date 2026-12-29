@@ -7,14 +7,17 @@ dependencies = [
   "fastapi",
   "uvicorn",
   "python-multipart",
-  "httpx",
   "openpyxl",
   "pillow",
   "pillow-heif",
+  "websockets>=17.4",
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest",
+]
 
 [tool.uv]
 package = false

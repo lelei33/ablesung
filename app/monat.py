@@ -130,7 +130,7 @@ def maske(db, ha, stichtag: dt.date, neu_laden: bool = False) -> dict:
     felder += [_mengenfeld(db, ha, sensoren, a, stichtag, neu_laden) for a in MENGEN]
     offen = any(f["von_ha"] and f["wert"] is None for f in felder)
     fehler = None
-    if offen:
+    if offen or (neu_laden and (ha is None or ha.fehler)):
         fehler = (ha.fehler if ha else None) or ("Home Assistant liefert zu diesem Stichtag keine Werte."
                                                 if ha else "Home Assistant ist nicht eingerichtet.")
     return dict(stichtag=stichtag.isoformat(), monat=monat.isoformat(), version=version, fertig=bool(fertig),
