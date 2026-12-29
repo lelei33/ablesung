@@ -1,4 +1,4 @@
-"""Liest Langzeitstatistik aus Home Assistant. Schreibt dort nichts."""
+"""Liest Langzeitstatistik aus Home Assistant und schickt Nachrichten ans Handy. Ändert dort nichts."""
 import datetime as dt
 import json
 import logging
@@ -64,20 +64,17 @@ class HA:
         except (OSError, WebSocketException, ValueError, KeyError, TypeError):
             return "nicht erreichbar"
 
-    def _statistik(self, sensoren: list[str], von: dt.datetime, bis: dt.datetime, feld: str) -> dict | None:
-        """{Sensor: [(Beginn, Wert)]} oder None, wenn HA nicht antwortet."""
+    def _frage(self, anfrage: dict):
+        """Ergebnis einer Anfrage oder None, dann steht der Grund in „fehler“."""
         if self.ausgefallen:
             return None
         try:
             with self._verbunden() as ws:
-                ws.send(json.dumps({"id": 1, "type": "recorder/statistics_during_period",
-                                    "start_time": von.isoformat(), "end_time": bis.isoformat(),
-                                    "statistic_ids": sensoren, "period": "hour", "types": [feld]}))
+                ws.send(json.dumps({"id": 1, **anfrage}))
                 antwort = json.loads(ws.recv(timeout=10))
             if not antwort["success"]:
                 raise _Abfragefehler
-            return {s: [(_zeitpunkt(z["start"]), z[feld]) for z in zeilen if z.get(feld) is not None]
-                    for s, zeilen in antwort["result"].items()}
+            return antwort["result"]
         except _Abgelehnt:
             self.fehler = "Home Assistant lehnt den Zugangsschlüssel ab."
         except _Abfragefehler:
@@ -89,6 +86,27 @@ class HA:
         logging.warning(self.fehler)
         self.ausgefallen = True
         return None
+
+    def _statistik(self, sensoren: list[str], von: dt.datetime, bis: dt.datetime, feld: str) -> dict | None:
+        """{Sensor: [(Beginn, Wert)]} oder None, wenn HA nicht antwortet."""
+        ergebnis = self._frage({"type": "recorder/statistics_during_period", "start_time": von.isoformat(),
+                                "end_time": bis.isoformat(), "statistic_ids": sensoren, "period": "hour",
+                                "types": [feld]})
+        if ergebnis is None:
+            return None
+        try:
+            return {s: [(_zeitpunkt(z["start"]), z[feld]) for z in zeilen if z.get(feld) is not None]
+                    for s, zeilen in ergebnis.items()}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            self.fehler = "Home Assistant hat unverständlich geantwortet."
+            return None
+
+    def melde(self, dienst: str, titel: str, text: str, url: str) -> bool:
+        """Schickt eine Nachricht an ein Handy mit der Home-Assistant-App."""
+        self.ausgefallen = False        # ein unbekanntes Gerät darf die übrigen nicht verhindern
+        ziel = {"url": url, "clickAction": url} if url else {}
+        return self._frage({"type": "call_service", "domain": "notify", "service": dienst, "service_data": {
+            "title": titel, "message": text, "data": {**ziel, "tag": "ablesung"}}}) is not None
 
     def stand(self, sensor: str, datum: dt.date) -> float | None:
         """Zählerstand um 00:00 Uhr dieses Tages."""

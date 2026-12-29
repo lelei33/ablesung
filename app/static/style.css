@@ -33,7 +33,7 @@ button.haupt { background: var(--akzent); border-color: var(--akzent); color: va
 button.link { border: 0; background: none; color: var(--akzent); padding: 6px 8px; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 3px solid var(--akzent); outline-offset: 2px; }
-input, select { font: inherit; width: 100%; min-height: 44px; padding: 9px 12px; border-radius: 10px;
+input, select, textarea { font: inherit; width: 100%; min-height: 44px; padding: 9px 12px; border-radius: 10px;
   border: 1px solid var(--linie); background: var(--grund); color: var(--text); min-width: 0; }
 input[type=checkbox] { width: 22px; min-height: 22px; accent-color: var(--akzent); flex: none; }
 label { display: block; font-size: .9rem; color: var(--leise); }

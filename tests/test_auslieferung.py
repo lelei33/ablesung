@@ -17,7 +17,7 @@ def test_vorlage_passt_zum_programm():
 
 
 def test_vorlage_verdeckt_zugangsdaten_und_enthaelt_keine():
-    for name in ("APP_PASSWORT", "HA_TOKEN", "CLAUDE_TOKEN"):
+    for name in ("APP_PASSWORT", "HA_TOKEN", "CLAUDE_TOKEN", "MAIL_PASSWORT"):
         assert felder()[name].get("Mask") == "true", name
     for c in felder().values():
         if c.get("Type") == "Variable":

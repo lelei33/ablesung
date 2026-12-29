@@ -14,4 +14,7 @@
   <Config Name="Home Assistant Adresse" Target="HA_URL" Default="" Description="Zum Beispiel http://homeassistant.local:8123. Leer lassen, um alles von Hand einzutragen." Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="Home Assistant Zugangsschlüssel" Target="HA_TOKEN" Default="" Description="Langlebiger Zugangsschlüssel eines Benutzers ohne Adminrechte" Type="Variable" Display="always" Required="false" Mask="true"/>
   <Config Name="Claude Zugangsschlüssel" Target="CLAUDE_TOKEN" Default="" Description="Optional. Langer Zufallstext, mit dem Claude lesen und Preise eintragen darf. Leer lassen schaltet den Zugang ab." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Mailserver" Target="MAIL_SERVER" Default="" Description="Optional. IMAP-Server für Mailentwürfe, zum Beispiel imap.example.org. Die App verschickt nichts." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="Mail Benutzer" Target="MAIL_BENUTZER" Default="" Description="Anmeldename des Postfachs, meist die Mailadresse" Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="Mail Passwort" Target="MAIL_PASSWORT" Default="" Description="Am besten ein eigenes App-Passwort nur für diese App" Type="Variable" Display="always" Required="false" Mask="true"/>
 </Container>

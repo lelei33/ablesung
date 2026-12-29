@@ -39,6 +39,9 @@ class Attrappe:
                 ws.send(json.dumps({"id": body["id"], "type": "result", "success": False,
                                     "error": {"code": "unauthorized", "message": "nein"}}))
                 continue
+            if body["type"] == "call_service":
+                ws.send(json.dumps({"id": body["id"], "type": "result", "success": True, "result": {}}))
+                continue
             assert body["type"] == "recorder/statistics_during_period"
             von, bis = (dt.datetime.fromisoformat(body[k]) for k in ("start_time", "end_time"))
             treffer = {}
@@ -128,3 +131,17 @@ def test_gegenprobe():
 @pytest.mark.parametrize("fall,text", [(None, "verbunden"), ("abgelehnt", "Zugangsschlüssel abgelehnt")])
 def test_zugang_pruefen(attrappe, fall, text):
     assert attrappe(fall=fall).ha.pruefe_zugang() == text
+
+
+def test_nachricht_ans_handy(attrappe):
+    a = attrappe()
+    assert a.ha.melde("test_handy", "Titel", "Text", "http://app.test")
+    n = a.anfragen[0]
+    assert (n["type"], n["domain"], n["service"]) == ("call_service", "notify", "test_handy")
+    assert n["service_data"] == {"title": "Titel", "message": "Text", "data": {"url": "http://app.test",
+                                 "clickAction": "http://app.test", "tag": "ablesung"}}
+
+
+def test_nachricht_fehlgeschlagen(attrappe):
+    ha = attrappe(fall="fehler").ha
+    assert ha.melde("test_handy", "Titel", "Text", "") is False and ha.fehler

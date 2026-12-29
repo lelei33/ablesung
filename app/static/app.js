@@ -108,6 +108,7 @@ function zeigeAnmeldung() {
 }
 
 /* ---------- Monat erfassen ---------- */
+let mailstand = null;
 let stichtag = ersterDesMonats(heute()), maske = null, eingabe = {}, ladetag = heute();
 const ungespeichert = () => maske !== null && Object.values(eingabe).some((e) => e.geaendert || e.fotos.neu.length || e.fotos.laden.length);
 
@@ -118,9 +119,9 @@ function neueEingabe(f) {
     am: f.abgelesen_am || (imMonat ? heute() : stichtag), bestaetigt: [], fotos: { neu: [], laden: [] }, geaendert: false, offen: false, fehler: null, pruefung: null };
 }
 async function zeigeMonat(aktuell, neu = false) {
-  const m = await api(`monat/${stichtag}${neu ? "?neu=true" : ""}`);
+  const [m, mail] = await Promise.all([api(`monat/${stichtag}${neu ? "?neu=true" : ""}`), api("mail/" + stichtag)]);
   if (!aktuell()) return;
-  maske = m; eingabe = {}; ladetag = heute();
+  mailstand = mail; maske = m; eingabe = {}; ladetag = heute();
   for (const f of m.felder) {
     eingabe[f.art] = neueEingabe(f);
     if (neu && f.von_ha && f.gespeichert) eingabe[f.art].geaendert = f.quelle === "ha" || f.quelle === "berechnet";
@@ -149,7 +150,47 @@ function maleMonat() {
       } }, "Neu laden")),
     m.ha_fehler ? h("div", { klasse: "hinweis" }, m.ha_fehler + " Du kannst die Werte auch von Hand eintragen.") : null,
     h("div", { klasse: "karte" }, ha.map(maleHaFeld)),
+    h("div", { id: "mail" }, maleMail()),
     h("div", { klasse: "speichern" }, knopf));
+}
+/* Eingaben, die in die Mail gehören, aber noch nicht gespeichert sind. Andere Felder halten die Mail nicht auf. */
+const mailOffen = (s) => s.arten.some((a) => { const e = eingabe[a]; return e && (e.geaendert || e.fehler || e.fotos.neu.length || e.fotos.laden.length); });
+/* Mailentwurf an den Versorger, nur an den Stichtagen mit Mail */
+function maleMail() {
+  const { mail: s, postfach } = mailstand || {};
+  if (!s) return null;
+  const teile = [], knopf = (text, auftrag) => {
+    const k = h("button", { type: "button", onclick: () => mitSperre(k, async () => {
+      if (mailOffen(s)) throw new ApiFehler(0, "Bitte zuerst speichern.");
+      await legeMailAn(auftrag); melde("Der Entwurf liegt im Postfach.");
+    }) }, text);
+    return h("div", { klasse: "knoepfe" }, k);
+  };
+  if (!postfach || !s.an) teile.push(h("p", null, "Für den Mailentwurf fehlen noch Angaben. Du kannst sie unter „Daten“ ergänzen."));
+  else if (s.fehlt_stand.length) teile.push(h("p", null, "Es fehlt noch der Stand: " + s.fehlt_stand.join(", ") + ". Danach entsteht der Entwurf beim Speichern."));
+  else if (s.entwurf) {
+    const wann = new Date(s.entwurf).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" });
+    teile.push(h("p", { klasse: "gut" }, `Entwurf vom ${wann} liegt im Postfach. Bitte dort prüfen und abschicken.`),
+      s.veraltet ? h("div", { klasse: "hinweis" }, "Stände oder Fotos haben sich seitdem geändert. Der Entwurf enthält noch die alten. Lösche ihn im Postfach, wenn du ihn neu anlegst.") : null,
+      knopf("Entwurf neu anlegen", { neu: true, ohne_foto: true }));
+  } else if (s.fehlt_foto.length) teile.push(h("div", { klasse: "hinweis" }, "Es fehlt noch das Foto: " + s.fehlt_foto.join(", ") + "."), knopf("Ohne diese Fotos anlegen", { ohne_foto: true }));
+  else teile.push(h("p", null, "Stände und Fotos sind vollständig."), knopf("Entwurf anlegen", {}));
+  return [h("h2", null, "Mail an den Versorger"), h("div", { klasse: "karte" }, ...teile.filter(Boolean))];
+}
+function maleMailNeu() { if ($("mail")) fuelle($("mail"), maleMail()); }
+async function legeMailAn(auftrag) {
+  const fuer = stichtag, neu = await api("mail/" + fuer, "POST", auftrag);
+  if (fuer === stichtag) { mailstand = neu; maleMailNeu(); }
+}
+/* Nach dem Speichern: Entwurf von selbst anlegen, wenn alles da ist und es noch keinen gibt */
+async function mailNachSpeichern(fuer) {
+  const neu = await api("mail/" + fuer);
+  if (fuer !== stichtag) return "";
+  mailstand = neu; maleMailNeu();
+  const s = neu.mail;
+  if (!neu.postfach || !s || !s.an || s.entwurf || s.fehlt_stand.length || s.fehlt_foto.length || mailOffen(s)) return "";
+  await legeMailAn({});
+  return " Der Mailentwurf liegt im Postfach.";
 }
 /* Zeichnet nur ein Feld neu, damit andere Eingaben nicht den Fokus verlieren */
 function maleFeldNeu(f) {
@@ -263,8 +304,11 @@ async function speichereMonat() {
   const fehler = Object.keys(erg.fehler);
   if (fehler.length) { melde("Nicht alles wurde gespeichert. Bitte die markierten Felder ansehen."); $("feld-" + fehler[0]).scrollIntoView({ block: "center" }); }
   const fotofehler = await uebertrageFotos();
-  if (fehler.length && !fotofehler) return;
-  melde(fotofehler || (erg.pv_differenz !== null ? `Gespeichert. PV lag ${zahl(Math.abs(erg.pv_differenz), 1)} kWh ${erg.pv_differenz >= 0 ? "über" : "unter"} der Schätzung und wurde verteilt.` : "Gespeichert."));
+  let mailtext = "";
+  try { mailtext = await mailNachSpeichern(fuer); }
+  catch (x) { mailtext = " Mailentwurf: " + x.message; }
+  if (fehler.length && !fotofehler) { if (mailtext) melde("Nicht alles wurde gespeichert." + mailtext); return; }
+  melde(fotofehler || (erg.pv_differenz !== null ? `Gespeichert. PV lag ${zahl(Math.abs(erg.pv_differenz), 1)} kWh ${erg.pv_differenz >= 0 ? "über" : "unter"} der Schätzung und wurde verteilt.` : "Gespeichert.") + mailtext);
 }
 async function uebertrageFotos() {
   const auftraege = maske.felder.filter((f) => f.ablesung_id && eingabe[f.art].fotos.neu.length).flatMap((f) => {
@@ -412,10 +456,10 @@ function zeigePreis() {
 
 /* ---------- Daten ---------- */
 const ART = { strom: "Strombezug", einspeisung: "Einspeisung", pv: "PV", wasser: "Wasser", garten: "Gartenwasser", waerme: "Fernwärme", wallbox: "Wallbox", wp: "Klimaanlage", eigenverbrauch: "Eigenverbrauch" };
-const WAS = { stand: "Stand", menge: "Menge", kosten: "Kosten", preis: "Preis", zaehlertausch: "Zählertausch", zaehlernummer: "Zählernummer", import: "Import" };
+const WAS = { stand: "Stand", menge: "Menge", kosten: "Kosten", preis: "Preis", zaehlertausch: "Zählertausch", zaehlernummer: "Zählernummer", import: "Import", mailentwurf: "Mailentwurf", einstellung: "Einstellung" };
 const WER = { web: "in der App", claude: "durch Claude", import: "beim Import" };
 async function zeigeDaten(aktuell) {
-  const [status, verlauf] = await Promise.all([api("status"), api("verlauf")]);
+  const [status, verlauf, einstellungen] = await Promise.all([api("status"), api("verlauf"), api("einstellungen")]);
   if (!aktuell()) return;
   const alt = !status.letzte_sicherung || (tag(status.heute) - tag(status.letzte_sicherung)) / 864e5 > 1;
   const bericht = h("div"), knopf = h("button", { klasse: "haupt" }, "Übernehmen");
@@ -435,14 +479,42 @@ async function zeigeDaten(aktuell) {
       alt ? h("div", { klasse: "hinweis" }, "Die letzte Sicherung ist älter als einen Tag. Bitte prüfen, ob der Datenordner beschreibbar ist.") : null,
       h("div", { klasse: "knoepfe" }, h("a", { klasse: "knopf", href: "/api/export.xlsx", download: true }, "Als Excel herunterladen"),
         h("button", { type: "button", onclick: async () => { await api("abmelden", "POST").catch(() => {}); zeigeAnmeldung(); } }, "Abmelden"))),
+    ...maleEinstellungen(einstellungen),
     h("h2", null, "Bisherige Excel übernehmen"), formular, h("h2", null, "Letzte Änderungen"),
     verlauf.length ? h("div", { klasse: "karte" }, verlauf.map((v, i) => {
-      const art = v.schluessel.split(" ")[0], wann = (v.schluessel.match(/\d{4}-\d{2}-\d{2}/) || [])[0];
+      const art = v.was === "einstellung" ? null : v.schluessel.split(" ")[0], wann = (v.schluessel.match(/\d{4}-\d{2}-\d{2}/) || [])[0];
       const wert = (w) => w === null ? "" : v.was.startsWith("zaehler") ? w : w.replace(/(\d)\.(\d)/g, "$1,$2");
       const zeit = !wann ? null : ["kosten", "menge"].includes(v.was) ? monatsname(wann) : datum(wann);
       return h("div", { klasse: "eintrag" + (i ? " trenner" : "") }, h("div", null, [WAS[v.was] || v.was, ART[art], zeit].filter(Boolean).join(", ") + ": " + (v.alt === null ? "" : wert(v.alt) + " → ") + wert(v.neu)),
         h("div", { klasse: "leise" }, `${new Date(v.zeit).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })} ${WER[v.wer] || v.wer}`));
     })) : h("p", { klasse: "leise" }, "Noch keine Änderungen."));
+}
+function maleEinstellungen(e) {
+  const text = (id, name, wert, mehr = {}) => [h("label", { for: id }, name), h("input", { id, wert, autocomplete: "off", ...mehr })];
+  const w = (id) => $(id).value;
+  const speichern = h("button", { klasse: "haupt" }, "Speichern");
+  const sichere = () => api("einstellungen", "PUT", {
+    erinnerung: { aktiv: $("e-aktiv").checked, dienste: w("e-dienste"), adresse: w("e-adresse") },
+    mail: { an: w("e-an"), von: w("e-von"), konten: w("e-konten"), signatur: w("e-signatur") } });
+  const test = (name, weg, meldung) => {
+    const k = h("button", { type: "button", onclick: () => mitSperre(k, async () => { await sichere(); melde(meldung(await api("einstellungen/" + weg, "POST"))); }) }, name);
+    return h("div", { klasse: "knoepfe" }, k);
+  };
+  const signatur = h("textarea", { id: "e-signatur", rows: 5 }); signatur.value = e.mail.signatur;
+  return [h("h2", null, "Erinnerung und Mail"),
+    h("form", { klasse: "karte", onsubmit: (x) => { x.preventDefault(); mitSperre(speichern, async () => { await sichere(); melde("Gespeichert."); }); } },
+      h("label", { klasse: "wahl" }, h("input", { id: "e-aktiv", type: "checkbox", checked: e.erinnerung.aktiv }), "Am 1. und 3. ans Ablesen erinnern"),
+      e.ha ? null : h("div", { klasse: "hinweis" }, "Dafür muss Home Assistant in den Container-Einstellungen eingetragen sein."),
+      text("e-dienste", "Geräte aus Home Assistant, mit Komma getrennt", e.erinnerung.dienste, { placeholder: "mobile_app_mein_handy", autocapitalize: "none" }),
+      text("e-adresse", "Adresse dieser App für den Link", e.erinnerung.adresse || location.origin, { type: "url" }),
+      test("Speichern und Testnachricht schicken", "test-nachricht", () => "Testnachricht verschickt."),
+      h("div", { klasse: "trenner" }),
+      e.postfach ? null : h("div", { klasse: "hinweis" }, "Für Mailentwürfe fehlen Mailserver, Benutzer und Passwort in den Container-Einstellungen."),
+      text("e-an", "Mail an", e.mail.an, { type: "email" }), text("e-von", "Absender", e.mail.von, { type: "email" }),
+      text("e-konten", "Vertragskonten, mit Komma getrennt", e.mail.konten),
+      h("label", { for: "e-signatur" }, "Schluss der Mail"), signatur,
+      test("Speichern und Postfach prüfen", "test-postfach", (a) => `Das Postfach ist erreichbar. Entwürfe kommen in „${a.ordner}“.`),
+      h("div", { klasse: "knoepfe" }, speichern))];
 }
 function zeigeBericht(ziel, b) {
   const liste = (titel, eintraege, format) => eintraege.length ? h("details", { klasse: "karte" }, h("summary", null, titel),

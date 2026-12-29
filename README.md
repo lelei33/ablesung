@@ -15,6 +15,14 @@ Die App ist für das Heimnetz gedacht. Sie gehört nicht offen ins Internet, von
 | `APP_PASSWORT` | Pflicht. Gemeinsames Passwort |
 | `HA_URL`, `HA_TOKEN` | Optional. Adresse und langlebiger Zugangsschlüssel von Home Assistant |
 | `CLAUDE_TOKEN` | Optional. Zugang, der alles lesen und nur Preise eintragen darf |
+| `MAIL_SERVER`, `MAIL_BENUTZER`, `MAIL_PASSWORT` | Optional. IMAP-Zugang (TLS, Port 993), über den die App Mailentwürfe ablegt. Am besten ein eigenes App-Passwort |
+
+## Erinnerung und Mail an den Versorger
+
+Beides wird in der App unter **Daten** eingerichtet und lässt sich dort testen.
+
+- **Erinnerung:** Am 1. ab 8 Uhr kommt eine Nachricht über die Home-Assistant-App aufs Handy, am 3. noch einmal, falls etwas fehlt. Das Gerät heißt wie die Aktion in Home Assistant ohne `notify.`, zum Beispiel `mobile_app_mein_handy`.
+- **Mail:** Zum 1. Februar, 1. April und 1. Oktober legt die App nach dem Speichern einen Entwurf mit Zählerständen und Fotos in den Entwurfsordner. Sie verschickt nie selbst eine Mail.
 
 ## Daten übernehmen
 

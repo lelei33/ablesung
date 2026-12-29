@@ -12,7 +12,9 @@ WEGE = [("GET", "/api/monate"), ("GET", "/api/monat/2026-04-01"), ("POST", "/api
         ("PUT", "/api/zaehlertausch/1"), ("DELETE", "/api/zaehlertausch/1"), ("POST", "/api/zaehlertausch/vorschau"),
         ("GET", "/api/zaehler"), ("PATCH", "/api/zaehler/1"), ("GET", "/api/preise"), ("POST", "/api/preise"),
         ("POST", "/api/preise/vorschau"), ("POST", "/api/import"), ("GET", "/api/export.xlsx"),
-        ("GET", "/api/verlauf"), ("GET", "/api/status"), ("POST", "/api/abmelden")]
+        ("GET", "/api/verlauf"), ("GET", "/api/status"), ("POST", "/api/abmelden"),
+        ("GET", "/api/einstellungen"), ("PUT", "/api/einstellungen"), ("POST", "/api/einstellungen/test-nachricht"),
+        ("POST", "/api/einstellungen/test-postfach"), ("GET", "/api/mail/2026-04-01"), ("POST", "/api/mail/2026-04-01")]
 
 
 @pytest.fixture

@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -17,9 +18,10 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from app import db as datenbank
-from app import export, fotos, importer, kosten, monat, sicherung, tausch, zaehler
+from app import erinnerung, export, fotos, importer, kosten, monat, sicherung, tausch, versorger, zaehler
 from app.auth import COOKIE, DAUER, Anmeldung
 from app.ha import HA
+from app.postfach import Postfach, PostfachFehler
 from app.pruefung import auf_monatsersten, lies_zahl, pruefe
 from app.zaehler import EingabeFehler
 
@@ -98,6 +100,29 @@ class PreisEingabe(BaseModel):
     monate_neu: list[dt.date] = []
 
 
+class ErinnerungEingabe(BaseModel):
+    aktiv: bool
+    dienste: str
+    adresse: str
+
+
+class MailEingabe(BaseModel):
+    an: str
+    von: str
+    konten: str
+    signatur: str
+
+
+class Einstellungen(BaseModel):
+    erinnerung: ErinnerungEingabe
+    mail: MailEingabe
+
+
+class MailAuftrag(BaseModel):
+    neu: bool = False
+    ohne_foto: bool = False
+
+
 def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
     passwort = umgebung.get("APP_PASSWORT", "").strip()
     if not passwort:
@@ -108,8 +133,10 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
     datenbank.oeffne(db_pfad).close()
     anmeldung = Anmeldung(passwort, umgebung.get("CLAUDE_TOKEN", "").strip(), ordner)
     ha_url, ha_token = umgebung.get("HA_URL", "").strip(), umgebung.get("HA_TOKEN", "").strip()
-    if hintergrund:
-        sicherung.starte_taeglich(db_pfad, backup)
+    mail_zugang = [umgebung.get("MAIL_SERVER", "").strip(), umgebung.get("MAIL_BENUTZER", "").strip(),
+                   umgebung.get("MAIL_PASSWORT", "").strip()]
+    postfach = Postfach(*mail_zugang) if all(mail_zugang) else None
+    mail_sperre = threading.Lock()          # zwei Geräte gleichzeitig: trotzdem nur ein Entwurf
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.openapi_wege = lambda: [(r.path, r.methods) for r in app.routes
@@ -127,6 +154,10 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
 
     def neue_ha() -> HA | None:
         return HA(ha_url, ha_token) if ha_url and ha_token else None
+
+    if hintergrund:
+        sicherung.starte_taeglich(db_pfad, backup)
+        erinnerung.starte(db_pfad, neue_ha)
 
     def fehler(code: int, text: str) -> JSONResponse:
         return JSONResponse({"fehler": text}, status_code=code)
@@ -162,6 +193,10 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
     @app.exception_handler(monat.Konflikt)
     async def bei_konflikt(_, ausnahme):
         return fehler(409, "Dieser Monat wurde inzwischen an anderer Stelle geändert. Bitte neu laden.")
+
+    @app.exception_handler(PostfachFehler)
+    async def bei_postfach(_, ausnahme):
+        return fehler(502, str(ausnahme))
 
     @app.exception_handler(sqlite3.OperationalError)
     async def bei_sperre(_, ausnahme):
@@ -320,6 +355,62 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
         return Response(daten, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition":
                                  f'attachment; filename="Ablesung-{dt.date.today().isoformat()}.xlsx"'})
+
+    @app.get("/api/einstellungen")
+    def einstellungen():
+        with verbindung() as db:
+            e, m = datenbank.hole(db, "erinnerung", {}), datenbank.hole(db, "mail", {})
+        return dict(ha=bool(ha_url and ha_token), postfach=postfach is not None,
+                    erinnerung=dict(aktiv=e.get("aktiv", False), dienste=", ".join(e.get("dienste", [])),
+                                    adresse=e.get("adresse", "")),
+                    mail=dict(an=m.get("an", ""), von=m.get("von", ""), konten=", ".join(m.get("konten", [])),
+                              signatur=m.get("signatur", "")))
+
+    @app.put("/api/einstellungen")
+    def einstellungen_speichern(daten: Einstellungen, request: Request):
+        m = daten.mail.model_dump()
+        neu = dict(erinnerung=erinnerung.pruefe_einstellung(daten.erinnerung.model_dump()),
+                   mail=versorger.pruefe_einstellung(m) if any(w.strip() for w in m.values()) else {})
+        with verbindung() as db:
+            for name, wert in neu.items():
+                if datenbank.hole(db, name, {}) != wert:
+                    datenbank.setze(db, name, wert)
+                    datenbank.protokolliere(db, request.state.wer, "einstellung", name, None, "geändert")
+        return {"ok": True}
+
+    @app.post("/api/einstellungen/test-nachricht")
+    def nachricht_testen():
+        ha = neue_ha()
+        if ha is None:
+            raise EingabeFehler("Home Assistant ist nicht eingerichtet.")
+        with verbindung() as db:
+            e = datenbank.hole(db, "erinnerung", {})
+        if not e.get("dienste"):
+            raise EingabeFehler("Bitte zuerst ein Gerät eintragen und speichern.")
+        for dienst in e["dienste"]:
+            if not ha.melde(dienst, "Ablesung", "Testnachricht. Tippen öffnet die App.", e["adresse"]):
+                return fehler(502, f"{dienst}: {ha.fehler}")
+        return {"ok": True}
+
+    @app.post("/api/einstellungen/test-postfach")
+    def postfach_testen():
+        if postfach is None:
+            raise EingabeFehler("Die Zugangsdaten für das Postfach fehlen in den Container-Einstellungen.")
+        return {"ordner": postfach.pruefe()}
+
+    @app.get("/api/mail/{stichtag}")
+    def mail_stand(stichtag: dt.date):
+        with verbindung() as db:
+            return dict(postfach=postfach is not None, mail=versorger.stand(db, stichtag, dt.date.today()))
+
+    @app.post("/api/mail/{stichtag}")
+    def mail_anlegen(stichtag: dt.date, daten: MailAuftrag, request: Request):
+        if postfach is None:
+            raise EingabeFehler("Die Zugangsdaten für das Postfach fehlen in den Container-Einstellungen.")
+        with mail_sperre, verbindung() as db:
+            return dict(postfach=True, mail=versorger.lege_an(
+                db, fotoordner, stichtag, postfach, dt.date.today(), request.state.wer, neu=daten.neu,
+                ohne_foto=daten.ohne_foto))
 
     @app.get("/api/verlauf")
     def verlauf():
