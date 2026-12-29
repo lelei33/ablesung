@@ -9,7 +9,7 @@ from openpyxl.utils import get_column_letter
 from app import monat
 from app.zaehler import ARTEN
 
-SPALTEN = [("wasser", "Wasser m³"), ("garten", "Gartenwasser m³"), ("strom", "Strombezug kWh"),
+SPALTEN = [("wasser", "Wasser m³"), ("garten", "Gartenwasser m³ seit letzter Ablesung"), ("strom", "Strombezug kWh"),
            ("einspeisung", "Einspeisung kWh"), ("pv", "PV-Produktion kWh"), ("eigenverbrauch", "Eigenverbrauch kWh"),
            ("waerme", "Fernwärme MWh"), ("wallbox", "Wallbox kWh"), ("wp", "Klimaanlage kWh")]
 KOSTEN = [("wasser", "Kosten Wasser €"), ("strom", "Kosten Strom €"), ("waerme", "Kosten Fernwärme €"),

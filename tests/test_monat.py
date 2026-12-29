@@ -2,7 +2,8 @@ import pytest
 
 from app import kosten, monat
 from app.importer import importiere
-from app.zaehler import EingabeFehler, setze_stand, stand, tausche, verbrauch
+from app.tausch import tausche
+from app.zaehler import EingabeFehler, setze_stand, stand, verbrauch
 from tests import beispiel
 from tests.conftest import D
 
@@ -203,3 +204,44 @@ def test_uebersicht_nennt_fehlenden_preis_und_traegt_ihn_nach(daten, ha):
                                        mwst=0), [], "web")
     z = monat.uebersicht(daten)[0]
     assert (z["preis_fehlt"], z["kosten"]["strom"], z["kosten"]["gesamt"]) == ([], 50, 188)
+
+
+def test_neu_laden_bietet_im_abgeschlossenen_quartal_keine_rohschaetzung_an(daten, ha):
+    monat.speichere(daten, ha, APRIL, ALLES, 0, "web")
+    monat.speichere(daten, ha, MAI, dict(pv=ein("1233,4", am="2026-05-01", quelle="ha")), 0, "web")
+    monat.speichere(daten, ha, D("2026-07-01"), dict(pv=ein(2245, am="2026-07-01")), 0, "web")
+    f = feld(monat.maske(daten, ha, MAI, neu_laden=True), "pv")
+    assert f["wert"] == stand(daten, "pv", MAI)["stand"]
+
+
+@pytest.fixture
+def garten(daten):
+    """Zwei Jahre mit je 40 m³, abgelesen jeweils zum 1. Februar."""
+    daten.execute("DELETE FROM ablesung WHERE zaehler_id=(SELECT id FROM zaehler WHERE art='garten')")
+    daten.execute("UPDATE zaehler SET eingebaut='2024-02-01' WHERE art='garten'")
+    for tag, wert in (("2024-02-01", 0), ("2025-02-01", 40), ("2026-02-01", 80)):
+        setze_stand(daten, "garten", D(tag), wert, "hand")
+    return daten
+
+
+def test_garten_zeigt_verbrauch_seit_letzter_ablesung(garten):
+    f = feld(monat.speichere(garten, None, D("2026-02-01"), dict(garten=ein(85, am="2026-02-01")),
+                             monat._version(garten, D("2026-01-01"))[0], "web")["maske"],
+             "garten")
+    assert (f["verbrauch"], f["letztes_datum"]) == (45, "2025-02-01")
+    zeile = next(m for m in monat.uebersicht(garten) if m["stichtag"] == "2026-02-01")
+    assert (zeile["verbrauch"]["garten"], zeile["garten_seit"]) == (45, "2025-02-01")
+
+
+def test_garten_warnt_bei_ungewoehnlicher_menge(garten):
+    from app.pruefung import pruefe
+    assert pruefe(garten, "garten", D("2027-02-01"), 122) == []
+    h = pruefe(garten, "garten", D("2027-02-01"), 1200)
+    assert [x.code for x in h] == ["ungewoehnlich"] and "39,9 m³" in h[0].text
+
+
+def test_garten_warnt_auch_nach_einer_ablesung_zwischendurch(garten):
+    from app.pruefung import pruefe
+    setze_stand(garten, "garten", D("2026-12-01"), 118, "hand")
+    assert pruefe(garten, "garten", D("2027-02-01"), 121) == []
+    assert [x.code for x in pruefe(garten, "garten", D("2027-02-01"), 1200)] == ["ungewoehnlich"]

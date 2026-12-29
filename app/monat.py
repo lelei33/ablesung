@@ -31,7 +31,11 @@ def _version(db, monat: dt.date):
 
 
 def _menge(db, art: str, stichtag: dt.date, stand: float) -> float | None:
-    vorher, nachher = (zaehler.fortlaufend(db, art, kosten.voriger(stichtag)),
+    von = kosten.voriger(stichtag)
+    if art == "garten":         # nur einmal im Jahr abgelesen: Verbrauch seit der letzten Ablesung
+        letzter = zaehler.letzter_vor(db, art, stichtag)
+        von = dt.date.fromisoformat(letzter["datum"]) if letzter else von
+    vorher, nachher = (zaehler.fortlaufend(db, art, von),
                        zaehler.fortlaufend(db, art, stichtag, stand))
     return None if vorher is None or nachher is None else round(nachher - vorher, 3)
 
@@ -60,7 +64,7 @@ def _zaehlerfeld(db, ha, sensoren, art, stichtag, pflicht, neu_laden) -> dict:
                                                     (zeile["id"],))])
     if f["von_ha"] and ha and (zeile is None or neu_laden):
         if art == "pv":
-            stand = _pv_schaetzung(db, ha, sensoren, stichtag)
+            stand = None if zeile and pv.abgeschlossen(db, stichtag) else _pv_schaetzung(db, ha, sensoren, stichtag)
             if stand is not None and (zeile is None or zeile["quelle"] == "berechnet"):
                 f.update(wert=stand, quelle="berechnet")
         elif sensoren.get(art):
@@ -211,7 +215,9 @@ def _speichere_stand(db, art, stichtag, eingabe, probe, pv_monat, wer) -> float 
     if art == "pv" and von_ha:
         if pv.ist_quartal(stichtag):
             raise EingabeFehler("Zum Quartal bitte den PV-Zähler im Schrank ablesen.")
-        vorher = zaehler.fortlaufend(db, "pv", kosten.voriger(stichtag))
+        vorher, alt = zaehler.fortlaufend(db, "pv", kosten.voriger(stichtag)), zaehler.stand(db, "pv", stichtag)
+        if alt and alt["quelle"] == "berechnet" and abs(alt["stand"] - wert) < 0.005:
+            return None
         if vorher is None:
             raise EingabeFehler("Für den Vormonat fehlt der PV-Stand.")
         pv.setze_berechnet(db, stichtag, zaehler.fortlaufend(db, "pv", stichtag, wert) - vorher, wer)
@@ -259,6 +265,11 @@ def uebersicht(db) -> list[dict]:
     for tag in tage[:-1]:
         monat = kosten.voriger(tag)
         verbrauch = {a: zaehler.verbrauch(db, a, monat, tag) for a in ARTEN}
+        gartenstand, garten_seit = zaehler.stand(db, "garten", tag), None
+        if verbrauch["garten"] is None and gartenstand:
+            letzter = zaehler.letzter_vor(db, "garten", tag)
+            verbrauch["garten"] = _menge(db, "garten", tag, gartenstand["stand"])
+            garten_seit = letzter["datum"] if letzter else None
         verbrauch["eigenverbrauch"] = zaehler.eigenverbrauch(db, monat, tag)
         verbrauch.update({z["art"]: z["wert"] for z in db.execute(
             "SELECT art, wert FROM verbrauchswert WHERE monat=? AND art IN ('wallbox','wp')", (monat.isoformat(),))})
@@ -275,7 +286,7 @@ def uebersicht(db) -> list[dict]:
         liste.append(dict(
             monat=monat.isoformat(), stichtag=tag.isoformat(), fertig=bool(fertig), verbrauch=verbrauch,
             kosten=betraege, preis_fehlt=fehlt, ersparnis=kosten.ersparnis(db, monat),
-            autarkie=zaehler.autarkie(db, monat, tag),
+            garten_seit=garten_seit, autarkie=zaehler.autarkie(db, monat, tag),
             quellen={z["art"]: z["quelle"] for z in db.execute(
                 "SELECT z.art, a.quelle FROM ablesung a JOIN zaehler z ON z.id=a.zaehler_id WHERE a.datum=?",
                 (tag.isoformat(),))},

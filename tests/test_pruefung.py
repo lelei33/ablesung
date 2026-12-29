@@ -65,7 +65,7 @@ def test_spaete_ablesung_ohne_vorstand_wird_abgelehnt(db):
 
 
 def test_spaete_ablesung_nach_tausch(db):
-    from app.zaehler import tausche
+    from app.tausch import tausche
     neuer(db, "wasser", "TEST-W1", D("2027-01-01"), 0)
     setze_stand(db, "wasser", D("2027-01-01"), 100, "hand")
     tausche(db, "wasser", D("2027-01-22"), 142, "TEST-W2", 0)

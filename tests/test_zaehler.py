@@ -1,6 +1,7 @@
 import pytest
 
-from app.zaehler import (EingabeFehler, autarkie, neuer, setze_stand, stand, tausche, verbrauch)
+from app.zaehler import (EingabeFehler, autarkie, neuer, setze_stand, stand, verbrauch)
+from app.tausch import tausche
 from tests.conftest import D
 
 
@@ -33,13 +34,6 @@ def test_tausch_mit_ende_unter_letztem_stand_wird_abgelehnt(db):
     with pytest.raises(EingabeFehler):
         tausche(db, "wasser", D("2025-09-11"), 780, "TEST-W2", 0)
     assert db.execute("SELECT count(*) FROM zaehler").fetchone()[0] == 1
-
-
-def test_tausch_vor_vorhandenen_staenden_wird_abgelehnt(db):
-    neuer(db, "wasser", "TEST-W1", D("2025-09-01"), 0)
-    setze_stand(db, "wasser", D("2025-10-01"), 20, "hand")
-    with pytest.raises(EingabeFehler):
-        tausche(db, "wasser", D("2025-09-11"), 25, "TEST-W2", 0)
 
 
 def test_fehlender_stand_ergibt_none(db):

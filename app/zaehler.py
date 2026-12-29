@@ -45,28 +45,6 @@ def _zustaendig(db, art: str, datum: dt.date) -> sqlite3.Row | None:
                       " ORDER BY eingebaut, id LIMIT 1", (art, tag, tag)).fetchone()
 
 
-def tausche(db, art: str, am: dt.date, ende: float, nummer: str, start: float, ungenau: bool = False,
-            wer: str = "web") -> int:
-    alt = aktueller(db, art)
-    if alt is None:
-        raise EingabeFehler(f"Für {ARTEN[art][0]} ist noch kein Zähler angelegt.")
-    if am.isoformat() < alt["eingebaut"]:
-        raise EingabeFehler("Der Tausch liegt vor dem Einbau des bisherigen Zählers.")
-    letzter = db.execute("SELECT * FROM ablesung WHERE zaehler_id=? ORDER BY datum DESC LIMIT 1",
-                         (alt["id"],)).fetchone()
-    if letzter and letzter["datum"] > am.isoformat():
-        raise EingabeFehler("Für den bisherigen Zähler gibt es schon einen Stand nach diesem Tag. "
-                            "Bitte das Datum prüfen oder den Stand zuerst berichtigen.")
-    mindestens = max(alt["start"], letzter["stand"] if letzter else alt["start"])
-    if ende < mindestens:
-        raise EingabeFehler(f"Der Endstand liegt unter dem letzten Stand ({zahl(mindestens)}).")
-    db.execute("UPDATE zaehler SET ausgebaut=?, ende=? WHERE id=?", (am.isoformat(), ende, alt["id"]))
-    neu = neuer(db, art, nummer, am, start, ungenau)
-    protokolliere(db, wer, "zaehlertausch", f"{art} {am.isoformat()}", f"{alt['nummer']}, Endstand {ende}",
-                  f"{nummer}, Anfangsstand {start}")
-    return neu
-
-
 def setze_stand(db, art: str, datum: dt.date, stand: float, quelle: str, wer: str = "web",
                 abgelesen_am: dt.date | None = None, abgelesen_stand: float | None = None,
                 notiz: str | None = None) -> int:

@@ -9,6 +9,7 @@ from tests import beispiel
 
 WEGE = [("GET", "/api/monate"), ("GET", "/api/monat/2026-04-01"), ("POST", "/api/monat/2026-04-01"),
         ("POST", "/api/pruefen"), ("POST", "/api/foto/1"), ("GET", "/api/foto/1"), ("POST", "/api/zaehlertausch"),
+        ("PUT", "/api/zaehlertausch/1"), ("DELETE", "/api/zaehlertausch/1"), ("POST", "/api/zaehlertausch/vorschau"),
         ("GET", "/api/zaehler"), ("PATCH", "/api/zaehler/1"), ("GET", "/api/preise"), ("POST", "/api/preise"),
         ("POST", "/api/preise/vorschau"), ("POST", "/api/import"), ("GET", "/api/export.xlsx"),
         ("GET", "/api/verlauf"), ("GET", "/api/status"), ("POST", "/api/abmelden")]
@@ -60,7 +61,7 @@ def test_alle_wege_sind_geschuetzt(app):
     """Ein neuer Weg ohne Eintrag in WEGE fällt hier auf."""
     bekannt = {("GET", "/api/gesund"), ("POST", "/api/anmelden")}
     bekannt |= {(a, w.replace("2026-04-01", "{stichtag}")) for a, w in WEGE}
-    bekannt = {(a, w.replace("/foto/1", "/foto/{}").replace("/zaehler/1", "/zaehler/{}").replace("{stichtag}", "{}"))
+    bekannt = {(a, w.replace("/foto/1", "/foto/{}").replace("/zaehler/1", "/zaehler/{}").replace("tausch/1", "tausch/{}").replace("{stichtag}", "{}"))
                for a, w in bekannt}
     import re
     echt = {(m, re.sub(r"\{\w+\}", "{}", p)) for p, methoden in app.openapi_wege() for m in methoden}
@@ -187,3 +188,17 @@ def test_unerwarteter_fehler_verraet_nichts(app, voll, monkeypatch):
     c = TestClient(app, raise_server_exceptions=False, cookies=dict(voll.cookies))
     r = c.get("/api/monate")
     assert r.status_code == 500 and "geheim" not in r.text and "fehler" in r.json()
+
+
+def test_tausch_vorschau_berichtigen_und_zuruecknehmen(voll):
+    tausch = dict(art="wasser", am="2026-03-10", ende="80", nummer="TEST-W3", start="0")
+    assert voll.post("/api/zaehlertausch/vorschau", json=tausch).json() == dict(menge=74, seit="2026-03-01", verschoben=0)
+    vorher = len(voll.get("/api/zaehler").json())
+    nummer = voll.post("/api/zaehlertausch", json=tausch).json()["id"]
+    assert voll.post("/api/zaehlertausch", json=tausch).json()["id"] == nummer
+    richtig = {**tausch, "ende": "8"}
+    assert voll.post("/api/zaehlertausch/vorschau", json=dict(richtig, zaehler_id=nummer)).json()["menge"] == 2
+    assert voll.put(f"/api/zaehlertausch/{nummer}", json=richtig).status_code == 200
+    assert next(z for z in voll.get("/api/zaehler").json() if z["nummer"] == "TEST-W2")["ende"] == 8
+    assert voll.delete(f"/api/zaehlertausch/{nummer}").status_code == 200
+    assert len(voll.get("/api/zaehler").json()) == vorher

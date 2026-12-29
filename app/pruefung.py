@@ -8,6 +8,7 @@ from app.kosten import naechster, voriger
 from app.zaehler import EingabeFehler, zahl
 
 GRENZE = 0.5       # Abweichung vom Mittel der Vorjahre, ab der gewarnt wird
+JAHR = 300         # Tage, ab denen der Gartenverbrauch als Jahresverbrauch gilt
 KULANZTAG = 3      # bis zu diesem Tag gilt eine Ablesung als Stand vom Monatsersten
 
 
@@ -32,9 +33,15 @@ def pruefe(db, art: str, datum: dt.date, stand: float) -> list[Hinweis]:
     mindestens = zaehler.untergrenze(db, art, datum)
     if mindestens is None:
         return []
+    geraet = zaehler._zustaendig(db, art, datum)
+    if geraet["ausgebaut"] == datum.isoformat() and stand != geraet["ende"]:
+        return [Hinweis("frage", "tauschtag", "An diesem Tag wurde der Zähler getauscht. Bitte hier den Endstand des "
+                                              f"alten Zählers eintragen ({zahl(geraet['ende'])}).")]
     if stand < mindestens:
         return [Hinweis("frage", "zaehlertausch",
                         f"Der Stand liegt unter dem letzten ({zahl(mindestens)}). Wurde der Zähler getauscht?")]
+    if art == "garten":
+        return _pruefe_garten(db, datum, stand)
     monat = voriger(datum)
     vorher, nachher = zaehler.fortlaufend(db, art, monat), zaehler.fortlaufend(db, art, datum, stand)
     if vorher is None or nachher is None:
@@ -54,6 +61,24 @@ def pruefe(db, art: str, datum: dt.date, stand: float) -> list[Hinweis]:
     return [Hinweis("warnung", "ungewoehnlich",
                     f"Das ist {richtung} als sonst in diesem Monat: {zahl(round(menge, 3))} statt etwa "
                     f"{zahl(round(mittel, 3))} {zaehler.ARTEN[art][1]}. Bitte noch einmal vergleichen.")]
+
+
+def _pruefe_garten(db, datum: dt.date, stand: float) -> list[Hinweis]:
+    """Selten abgelesen: Verbrauch seit gut einem Jahr gegen den Tagesdurchschnitt aller Jahre davor."""
+    tage = [dt.date.fromisoformat(z[0]) for z in db.execute(
+        "SELECT a.datum FROM ablesung a JOIN zaehler z ON z.id=a.zaehler_id WHERE z.art='garten' AND a.datum<=?"
+        " ORDER BY a.datum", ((datum - dt.timedelta(days=JAHR)).isoformat(),))]
+    if not tage or (tage[-1] - tage[0]).days < JAHR:
+        return []
+    anfang, bezug, jetzt = (zaehler.fortlaufend(db, "garten", tage[0]), zaehler.fortlaufend(db, "garten", tage[-1]),
+                            zaehler.fortlaufend(db, "garten", datum, stand))
+    menge = jetzt - bezug
+    ueblich = (bezug - anfang) / (tage[-1] - tage[0]).days * (datum - tage[-1]).days
+    if abs(menge - ueblich) <= GRENZE * ueblich:
+        return []
+    return [Hinweis("warnung", "ungewoehnlich",
+                    f"Das ist {'viel mehr' if menge > ueblich else 'viel weniger'} als sonst: {zahl(round(menge, 1))} m³ "
+                    f"seit {tage[-1]:%d.%m.%Y} statt etwa {zahl(round(ueblich, 1))} m³. Bitte noch einmal vergleichen.")]
 
 
 def auf_monatsersten(db, art: str, abgelesen_am: dt.date, stand: float,

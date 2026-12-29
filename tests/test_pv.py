@@ -63,3 +63,36 @@ def test_ablesung_unter_letztem_echten_stand_wird_abgelehnt(db):
     pv.setze_berechnet(db, D("2027-02-01"), 100, "web")
     with pytest.raises(EingabeFehler):
         pv.gleiche_aus(db, D("2027-04-01"), 990, 100, "web")
+
+
+def quartal(db):
+    anfang(db)
+    setze_stand(db, "pv", D("2027-04-01"), 1210, "hand")
+    for tag in ("2027-05-01", "2027-06-01"):
+        pv.setze_berechnet(db, D(tag), 150, "web")
+
+
+def test_korrigierte_ablesung_verschiebt_auch_die_monate_danach(db):
+    quartal(db)
+    pv.gleiche_aus(db, D("2027-07-01"), 1660, 150, "web")
+    pv.gleiche_aus(db, D("2027-04-01"), 1360, None, "web")
+    assert werte(db, "2027-05-01", "2027-06-01", "2027-07-01") == [1460, 1560, 1660]
+
+
+def test_korrigierte_ablesung_ohne_spaetere_rechnet_schaetzungen_weiter(db):
+    quartal(db)
+    pv.gleiche_aus(db, D("2027-04-01"), 1410, None, "web")
+    assert werte(db, "2027-05-01", "2027-06-01") == [1560, 1710]
+
+
+def test_neue_schaetzung_im_abgeschlossenen_quartal_hebt_ausgleich_nicht_auf(db):
+    quartal(db)
+    pv.gleiche_aus(db, D("2027-07-01"), 1810, 150, "web")
+    pv.setze_berechnet(db, D("2027-05-01"), 150, "web")
+    assert werte(db, "2027-05-01", "2027-06-01", "2027-07-01") == [1410, 1610, 1810]
+
+
+def test_neue_schaetzung_im_offenen_quartal_schiebt_folgemonat(db):
+    quartal(db)
+    pv.setze_berechnet(db, D("2027-05-01"), 170, "web")
+    assert werte(db, "2027-05-01", "2027-06-01") == [1380, 1530]

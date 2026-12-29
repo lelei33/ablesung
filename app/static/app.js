@@ -108,19 +108,19 @@ function zeigeAnmeldung() {
 }
 
 /* ---------- Monat erfassen ---------- */
-let stichtag = ersterDesMonats(heute()), maske = null, eingabe = {};
-const ungespeichert = () => maske !== null && Object.values(eingabe).some((e) => e.geaendert || e.foto);
+let stichtag = ersterDesMonats(heute()), maske = null, eingabe = {}, ladetag = heute();
+const ungespeichert = () => maske !== null && Object.values(eingabe).some((e) => e.geaendert || e.fotos.neu.length || e.fotos.laden.length);
 
 function neueEingabe(f) {
   const vonHand = f.abgelesen_stand !== null && f.abgelesen_stand !== undefined;
   const imMonat = ersterDesMonats(heute()) === stichtag;
   return { text: alsEingabe(vonHand ? f.abgelesen_stand : f.wert), quelle: f.von_ha && f.wert !== null && f.quelle !== "hand" && f.quelle !== "geschaetzt" ? "ha" : "hand",
-    am: f.abgelesen_am || (imMonat ? heute() : stichtag), bestaetigt: [], foto: null, geaendert: false, offen: false, fehler: null, pruefung: null };
+    am: f.abgelesen_am || (imMonat ? heute() : stichtag), bestaetigt: [], fotos: { neu: [], laden: [] }, geaendert: false, offen: false, fehler: null, pruefung: null };
 }
 async function zeigeMonat(aktuell, neu = false) {
   const m = await api(`monat/${stichtag}${neu ? "?neu=true" : ""}`);
   if (!aktuell()) return;
-  maske = m; eingabe = {};
+  maske = m; eingabe = {}; ladetag = heute();
   for (const f of m.felder) {
     eingabe[f.art] = neueEingabe(f);
     if (neu && f.von_ha && f.gespeichert) eingabe[f.art].geaendert = f.quelle === "ha" || f.quelle === "berechnet";
@@ -159,8 +159,9 @@ function maleFeldNeu(f) {
 const marke = (f) => f.quelle ? h("span", { klasse: "marke" }, QUELLE[f.quelle] || f.quelle) : null;
 function verbrauchstext(f) {
   const e = eingabe[f.art], p = e.pruefung;
-  if (p) return p.verbrauch === null ? "" : `Verbrauch ${zahl(p.verbrauch)} ${f.einheit}` + (p.geschaetzt ? `, zum Monatsersten geschätzt: ${zahl(p.stand)}` : "");
-  return !e.geaendert && f.verbrauch !== null && f.verbrauch !== undefined ? `Verbrauch ${zahl(f.verbrauch)} ${f.einheit}` : "";
+  const seit = f.art === "garten" && f.letztes_datum ? ` seit ${datum(f.letztes_datum)}` : "";
+  if (p) return p.verbrauch === null ? "" : `Verbrauch ${zahl(p.verbrauch)} ${f.einheit}${seit}` + (p.geschaetzt ? `, zum Monatsersten geschätzt: ${zahl(p.stand)}` : "");
+  return !e.geaendert && f.verbrauch !== null && f.verbrauch !== undefined ? `Verbrauch ${zahl(f.verbrauch)} ${f.einheit}${seit}` : "";
 }
 function maleHinweise(f) {
   const e = eingabe[f.art], kasten = h("div", { id: "hinweis-" + f.art });
@@ -205,18 +206,25 @@ function eingabefelder(f) {
     h("div", null, h("label", { for: "am-" + f.art }, "Abgelesen am"),
       h("input", { id: "am-" + f.art, type: "date", min: stichtag, max: heute(), wert: e.am, onchange: (x) => { e.am = x.target.value; e.geaendert = true; pruefeFeld(f); } })));
 }
+/* Eigener Kasten, damit ein fertiges Foto nicht das Feld neu zeichnet, in dem gerade getippt wird */
+function maleFotos(f) {
+  const { neu, laden } = eingabe[f.art].fotos;
+  const datei = h("input", { type: "file", accept: "image/*", hidden: true, onchange: (x) => { if (x.target.files[0]) { neu.push(x.target.files[0]); maleFotosNeu(f); } } });
+  const text = laden.length ? "Foto wird übertragen …" : neu.length ? (neu.length === 1 ? "1 Foto bereit, wird mitgespeichert" : `${neu.length} Fotos bereit, werden mitgespeichert`) : null;
+  return h("div", { id: "fotos-" + f.art }, fotoreihe(f.fotos, `${f.name}, ${datum(stichtag)}`),
+    h("div", { klasse: "knoepfe" }, datei, h("button", { type: "button", onclick: () => datei.click() }, f.fotos.length || neu.length || laden.length ? "Weiteres Foto" : "Foto aufnehmen"),
+      text ? h("span", { klasse: "leise" }, text) : null,
+      neu.length ? h("button", { type: "button", klasse: "link", onclick: () => { neu.pop(); maleFotosNeu(f); } }, "Letztes verwerfen") : null));
+}
+function maleFotosNeu(f) { const alt = $("fotos-" + f.art); if (alt) alt.replaceWith(maleFotos(f)); }
 function maleHandfeld(f) {
-  const e = eingabe[f.art];
-  const datei = h("input", { type: "file", accept: "image/*", hidden: true, onchange: (x) => { if (x.target.files[0]) { e.foto = x.target.files[0]; maleFeldNeu(f); } } });
   return h("section", { klasse: "karte", id: "feld-" + f.art, "aria-label": f.name },
     h("div", { klasse: "zeile" }, h("div", null, h("h3", null, f.name), h("div", { klasse: "leise" }, f.nummer ? "Zähler " + f.nummer : "Kein Zähler angelegt")),
       f.gespeichert ? marke(f) : null),
     eingabefelder(f),
     h("div", { klasse: "leise abstand" }, f.letzter_stand === null ? "Noch kein früherer Stand" : `Letzter Stand ${zahl(f.letzter_stand)} am ${datum(f.letztes_datum)}`),
     h("div", { id: "verbrauch-" + f.art, klasse: "zahl" }, verbrauchstext(f)),
-    maleHinweise(f), fotoreihe(f.fotos, `${f.name}, ${datum(stichtag)}`),
-    h("div", { klasse: "knoepfe" }, datei, h("button", { type: "button", onclick: () => datei.click() }, f.fotos.length || e.foto ? "Weiteres Foto" : "Foto aufnehmen"),
-      e.foto ? h("span", { klasse: "leise" }, "Foto bereit, wird mitgespeichert") : null));
+    maleHinweise(f), maleFotos(f));
 }
 function maleHaFeld(f) {
   const e = eingabe[f.art], tippen = e.offen || f.wert === null;
@@ -233,12 +241,14 @@ async function speichereMonat() {
     const e = eingabe[f.art];
     if (e.text.trim() && (e.geaendert || !f.gespeichert)) eingaben[f.art] = { wert: e.text, abgelesen_am: e.am || null, quelle: e.quelle, bestaetigt: e.bestaetigt };
     else if (e.geaendert && f.gespeichert) { melde(`${f.name}: Bitte einen Wert eintragen.`); return; }
-    else if (e.foto && !f.gespeichert) { melde(`${f.name}: Bitte zum Foto auch den Stand eintragen.`); return; }
+    else if (e.fotos.neu.length && !f.gespeichert) { melde(`${f.name}: Bitte zum Foto auch den Stand eintragen.`); return; }
   }
   const fuer = stichtag;
-  const fotos = Object.entries(eingabe).filter(([, e]) => e.foto);
-  if (!Object.keys(eingaben).length && !fotos.length) { melde("Es gibt nichts zu speichern."); return; }
-  const erg = await api("monat/" + fuer, "POST", { version: maske.version, eingaben });
+  if (!Object.keys(eingaben).length && !Object.values(eingabe).some((e) => e.fotos.neu.length)) { melde("Es gibt nichts zu speichern."); return; }
+  inhalt.inert = true;          // bis zur Antwort nichts tippen, sonst ginge es beim Neuzeichnen verloren
+  let erg;
+  try { erg = await api("monat/" + fuer, "POST", { version: maske.version, eingaben }); }
+  finally { inhalt.inert = false; }
   if (fuer !== stichtag || !maske) return;
   const vorher = maske, alteEingabe = eingabe;
   maske = erg.maske; maske.ha_fehler = vorher.ha_fehler; eingabe = {};
@@ -246,40 +256,73 @@ async function speichereMonat() {
     const alt = vorher.felder.find((x) => x.art === f.art), offen = erg.fehler[f.art] || !f.gespeichert;
     const zeige = offen && !f.gespeichert ? { ...alt } : f;
     eingabe[f.art] = offen ? { ...alteEingabe[f.art], fehler: erg.fehler[f.art] || null } : neueEingabe(f);
-    eingabe[f.art].foto = alteEingabe[f.art].foto;
+    eingabe[f.art].fotos = alteEingabe[f.art].fotos;
     return zeige;
   });
-  let fotofehler = null;
-  for (const [art, e] of fotos) {
-    const f = maske.felder.find((x) => x.art === art);
-    if (!f.ablesung_id) continue;
-    const daten = new FormData(); daten.append("foto", e.foto);
-    try { f.fotos = [...f.fotos, (await api("foto/" + f.ablesung_id, "POST", daten)).id]; eingabe[art].foto = null; }
-    catch (x) { fotofehler = `Foto ${f.name}: ${x.message}`; }
-  }
-  if (fuer !== stichtag || bereich !== "erfassen") return;
-  maleMonat();
+  maleMonat();                  // ab hier darf weiter getippt werden, während Fotos übertragen werden
   const fehler = Object.keys(erg.fehler);
   if (fehler.length) { melde("Nicht alles wurde gespeichert. Bitte die markierten Felder ansehen."); $("feld-" + fehler[0]).scrollIntoView({ block: "center" }); }
-  else if (fotofehler) melde(fotofehler);
-  else melde(erg.pv_differenz !== null ? `Gespeichert. PV lag ${zahl(Math.abs(erg.pv_differenz), 1)} kWh ${erg.pv_differenz >= 0 ? "über" : "unter"} der Schätzung und wurde verteilt.` : "Gespeichert.");
+  const fotofehler = await uebertrageFotos();
+  if (fehler.length && !fotofehler) return;
+  melde(fotofehler || (erg.pv_differenz !== null ? `Gespeichert. PV lag ${zahl(Math.abs(erg.pv_differenz), 1)} kWh ${erg.pv_differenz >= 0 ? "über" : "unter"} der Schätzung und wurde verteilt.` : "Gespeichert."));
 }
-function zeigeTausch(f) {
+async function uebertrageFotos() {
+  const auftraege = maske.felder.filter((f) => f.ablesung_id && eingabe[f.art].fotos.neu.length).flatMap((f) => {
+    const stapel = eingabe[f.art].fotos, dateien = stapel.neu.splice(0);
+    stapel.laden.push(...dateien);
+    maleFotosNeu(f);
+    return dateien.map((datei) => ({ art: f.art, name: f.name, id: f.ablesung_id, stapel, datei }));
+  });
+  let fehler = null;
+  for (const a of auftraege) {
+    const daten = new FormData(); daten.append("foto", a.datei);
+    let neu = null;
+    try { neu = (await api("foto/" + a.id, "POST", daten)).id; }
+    catch (x) { fehler = `Foto ${a.name}: ${x.message}`; a.stapel.neu.push(a.datei); }
+    a.stapel.laden.splice(a.stapel.laden.indexOf(a.datei), 1);
+    /* Inzwischen kann neu gespeichert oder gewechselt worden sein: nur das passende Feld ergänzen */
+    const f = maske && maske.felder.find((x) => x.art === a.art && x.ablesung_id === a.id);
+    if (f && neu && !f.fotos.includes(neu)) f.fotos = [...f.fotos, neu];
+    if (f) maleFotosNeu(f);
+  }
+  return fehler;
+}
+/* Ohne „tausch“ ein neuer Tausch, sonst die Berichtigung des letzten */
+function zeigeTausch(f, tausch = null) {
   const feld = (id, text, o) => [h("label", { for: id }, text), h("input", { id, required: true, autocomplete: "off", ...o })];
-  const fehler = h("div", { klasse: "hinweis fehler", hidden: true }), knopf = h("button", { klasse: "haupt" }, "Tausch speichern");
-  oeffneDialog(f.name + ": Zähler getauscht", h("form", { onsubmit: (x) => {
-    x.preventDefault(); fehler.hidden = true;
-    mitSperre(knopf, async () => {
-      try { await api("zaehlertausch", "POST", { art: f.art, am: $("t-am").value, ende: $("t-ende").value, nummer: $("t-nummer").value, start: $("t-start").value }); }
-      catch (e) { fehler.textContent = e.message; fehler.hidden = false; return; }
-      dialog.close(); melde("Der neue Zähler ist angelegt.");
+  const fehler = h("div", { klasse: "hinweis fehler", hidden: true }), ergebnis = h("div"), knopf = h("button", { klasse: "haupt" }, "Weiter");
+  let geprueft = null;
+  const versuche = async (aktion) => { fehler.hidden = true; try { await aktion(); return true; } catch (e) { fehler.textContent = e.message; fehler.hidden = false; return false; } };
+  const fertig = (text) => { dialog.close(); melde(text); };
+  const loeschen = tausch ? h("button", { type: "button", klasse: "link", onclick: () => mitSperre(loeschen, async () => {
+    if (!confirm("Der Tausch wird gelöscht, und der alte Zähler läuft weiter. Fortfahren?")) return;
+    if (await versuche(() => api("zaehlertausch/" + tausch.id, "DELETE"))) { fertig("Der Tausch ist gelöscht."); lade(zeigeStamm); }
+  }) }, "Tausch löschen") : null;
+  oeffneDialog(f.name + (tausch ? ": Tausch berichtigen" : ": Zähler getauscht"), h("form", {
+    oninput: () => { geprueft = null; ergebnis.replaceChildren(); knopf.textContent = "Weiter"; },
+    onsubmit: (x) => { x.preventDefault(); mitSperre(knopf, async () => {
+      if (!geprueft) {
+        const daten = { art: f.art, am: $("t-am").value, ende: $("t-ende").value, nummer: $("t-nummer").value, start: $("t-start").value };
+        await versuche(async () => {
+          const v = await api("zaehlertausch/vorschau", "POST", { ...daten, zaehler_id: tausch ? tausch.id : null });
+          geprueft = daten; knopf.textContent = "Tausch speichern";
+          ergebnis.replaceChildren(h("div", { klasse: "hinweis" }, `Der alte Zähler hätte seit dem ${datum(v.seit)} noch ${zahl(v.menge)} ${f.einheit} gezählt.`
+            + (v.verschoben ? ` ${v.verschoben === 1 ? "Ein schon erfasster Stand wechselt" : v.verschoben + " schon erfasste Stände wechseln"} dabei den Zähler.` : "") + " Stimmt das?"));
+        });
+        return;
+      }
+      if (!await versuche(() => tausch ? api("zaehlertausch/" + tausch.id, "PUT", geprueft) : api("zaehlertausch", "POST", geprueft))) return;
+      const nummer = geprueft.nummer.trim();
+      fertig(tausch ? "Der Tausch ist berichtigt." : "Der neue Zähler ist angelegt.");
       if (bereich !== "erfassen") { lade(BEREICHE[bereich][1]); return; }
-      const nummer = $("t-nummer").value.trim();
+      if (!ungespeichert()) { lade(zeigeMonat); return; }
       f.nummer = nummer; f.hinweise = []; eingabe[f.art].fehler = null; eingabe[f.art].geaendert = true; maleFeldNeu(f); pruefeFeld(f);
-    });
-  } }, feld("t-am", "Tag des Tauschs", { type: "date", max: heute() }), feld("t-ende", `Endstand des alten Zählers in ${f.einheit}`, { inputmode: "decimal" }),
-    feld("t-nummer", "Nummer des neuen Zählers", {}), feld("t-start", `Anfangsstand des neuen Zählers in ${f.einheit}`, { inputmode: "decimal", value: "0" }),
-    fehler, h("div", { klasse: "knoepfe" }, knopf)));
+    }); } },
+    feld("t-am", "Tag des Tauschs", { type: "date", max: heute(), value: tausch ? tausch.am : null }),
+    feld("t-ende", `Endstand des alten Zählers in ${f.einheit}`, { inputmode: "decimal", value: tausch ? alsEingabe(tausch.ende) : null }),
+    feld("t-nummer", "Nummer des neuen Zählers", { value: tausch ? tausch.nummer : null }),
+    feld("t-start", `Anfangsstand des neuen Zählers in ${f.einheit}`, { inputmode: "decimal", value: tausch ? alsEingabe(tausch.start) : "0" }),
+    ergebnis, fehler, h("div", { klasse: "knoepfe" }, knopf, loeschen)));
 }
 
 /* ---------- Monate ---------- */
@@ -298,7 +341,7 @@ async function zeigeVerlauf(aktuell) {
       h("summary", null, h("span", { klasse: "zeile" }, h("strong", null, monatsname(m.monat)),
         h("span", { klasse: "zahl" }, m.preis_fehlt.length ? "Preis fehlt" : m.kosten.gesamt === null ? "unvollständig" : euro(m.kosten.gesamt)))),
       h("div", null, h("dl", null,
-        WERTE.filter(([a]) => m.verbrauch[a] !== null && m.verbrauch[a] !== undefined).flatMap(([a, name, e]) => [h("dt", null, name + besonders(a)), h("dd", null, `${zahl(m.verbrauch[a])} ${e}`)]),
+        WERTE.filter(([a]) => m.verbrauch[a] !== null && m.verbrauch[a] !== undefined).flatMap(([a, name, e]) => [h("dt", null, name + (a === "garten" && m.garten_seit ? ` seit ${datum(m.garten_seit)}` : besonders(a))), h("dd", null, `${zahl(m.verbrauch[a])} ${e}`)]),
         m.autarkie === null ? null : [h("dt", null, "Autarkie"), h("dd", null, prozent(m.autarkie))],
         [["wasser", "Kosten Wasser"], ["strom", "Kosten Strom"], ["waerme", "Kosten Fernwärme"]].flatMap(([a, name]) => [h("dt", null, name), h("dd", null, m.preis_fehlt.includes(a) ? "Preis fehlt" : euro(m.kosten[a]))]),
         m.ersparnis === null ? null : [h("dt", null, "Gespart durch PV"), h("dd", null, euro(m.ersparnis))]),
@@ -316,12 +359,13 @@ async function zeigeStamm(aktuell) {
   const cent = (p) => `${zahl(p.arbeit, 6)} € je ${p.einheit}`;
   fuelle(inhalt, h("h1", null, "Zähler & Preise"), h("h2", null, "Zähler"),
     ...zaehler.filter((z) => !z.ausgebaut).sort((a, b) => FOLGE.indexOf(a.art) - FOLGE.indexOf(b.art)).map((z) => {
-      const alte = zaehler.filter((a) => a.art === z.art && a.ausgebaut);
+      const alte = zaehler.filter((a) => a.art === z.art && a.ausgebaut), davor = alte.find((a) => a.ausgebaut === z.eingebaut);
       return h("div", { klasse: "karte" }, h("h3", null, z.name),
         h("p", { klasse: "eintrag" }, z.nummer, h("span", { klasse: "leise" }, ` seit ${z.ungenau ? "etwa " : ""}${datum(z.eingebaut)}`)),
         alte.map((a) => h("p", { klasse: "leise eintrag" }, `Früher: ${a.nummer}, bis ${datum(a.ausgebaut)}, Endstand ${zahl(a.ende)} ${a.einheit}`)),
         h("div", { klasse: "knoepfe" }, h("button", { type: "button", onclick: () => zeigeTausch(z) }, "Zähler getauscht"),
-          h("button", { type: "button", klasse: "link", onclick: () => zeigeNummer(z) }, "Nummer ändern")));
+          h("button", { type: "button", klasse: "link", onclick: () => zeigeNummer(z) }, "Nummer ändern"),
+          davor ? h("button", { type: "button", klasse: "link", onclick: () => zeigeTausch(z, { id: z.id, am: z.eingebaut, ende: davor.ende, nummer: z.nummer, start: z.start }) }, "Letzten Tausch berichtigen") : null));
     }),
     h("div", { klasse: "zeile" }, h("h2", null, "Preise netto"), h("button", { type: "button", onclick: zeigePreis }, "Neuer Preis")),
     ...["strom", "waerme", "wasser", "einspeisung"].map((art) => {
@@ -409,5 +453,11 @@ function zeigeBericht(ziel, b) {
       liste("Abweichende Kosten ansehen", b.kosten, euro)]);
 }
 
+/* Die App bleibt am Handy oft wochenlang offen: am neuen Tag wieder den aktuellen Monat zeigen */
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || bereich !== "erfassen" || !maske || ladetag === heute() || ungespeichert()) return;
+  if (stichtag === ersterDesMonats(ladetag)) stichtag = ersterDesMonats(heute());
+  lade(zeigeMonat);
+});
 window.addEventListener("beforeunload", (e) => { if (ungespeichert()) e.preventDefault(); });
 wechsle("erfassen");

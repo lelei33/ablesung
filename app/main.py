@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from app import db as datenbank
-from app import export, fotos, importer, kosten, monat, sicherung, zaehler
+from app import export, fotos, importer, kosten, monat, sicherung, tausch, zaehler
 from app.auth import COOKIE, DAUER, Anmeldung
 from app.ha import HA
 from app.pruefung import auf_monatsersten, lies_zahl, pruefe
@@ -58,6 +58,17 @@ class Tausch(BaseModel):
     ende: str
     nummer: str
     start: str
+
+    def werte(self) -> tuple:
+        if not self.nummer.strip():
+            raise EingabeFehler("Bitte die Nummer des neuen Zählers eintragen.")
+        if self.am > dt.date.today():
+            raise EingabeFehler("Der Tausch liegt in der Zukunft.")
+        return self.am, lies_zahl(self.ende), self.nummer.strip(), lies_zahl(self.start)
+
+
+class TauschVorschau(Tausch):
+    zaehler_id: int | None = None
 
 
 class ZaehlerNachtrag(BaseModel):
@@ -233,13 +244,25 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
 
     @app.post("/api/zaehlertausch")
     def zaehlertausch(daten: Tausch, request: Request):
-        if not daten.nummer.strip():
-            raise EingabeFehler("Bitte die Nummer des neuen Zählers eintragen.")
-        if daten.am > dt.date.today():
-            raise EingabeFehler("Der Tausch liegt in der Zukunft.")
         with verbindung() as db:
-            return {"id": zaehler.tausche(db, daten.art, daten.am, lies_zahl(daten.ende), daten.nummer.strip(),
-                                          lies_zahl(daten.start), wer=request.state.wer)}
+            return {"id": tausch.tausche(db, daten.art, *daten.werte(), wer=request.state.wer)}
+
+    @app.post("/api/zaehlertausch/vorschau")
+    def tausch_vorschau(daten: TauschVorschau):
+        with verbindung() as db:
+            return tausch.vorschau(db, daten.art, *daten.werte(), zaehler_id=daten.zaehler_id)
+
+    @app.put("/api/zaehlertausch/{zaehler_id}")
+    def tausch_berichtigen(zaehler_id: int, daten: Tausch, request: Request):
+        with verbindung() as db:
+            tausch.berichtige(db, zaehler_id, *daten.werte(), wer=request.state.wer)
+        return {"ok": True}
+
+    @app.delete("/api/zaehlertausch/{zaehler_id}")
+    def tausch_zuruecknehmen(zaehler_id: int, request: Request):
+        with verbindung() as db:
+            tausch.nimm_zurueck(db, zaehler_id, request.state.wer)
+        return {"ok": True}
 
     @app.get("/api/zaehler")
     def zaehlerliste():
