@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from app import db as datenbank
-from app import erinnerung, export, fotos, importer, kosten, monat, sicherung, tausch, versorger, zaehler
+from app import auswertung, erinnerung, export, fotos, importer, kosten, monat, sicherung, tausch, versorger, zaehler
 from app.auth import COOKIE, DAUER, Anmeldung
 from app.ha import HA
 from app.postfach import Postfach, PostfachFehler
@@ -238,6 +238,11 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
     def monate():
         with verbindung() as db:
             return monat.uebersicht(db)
+
+    @app.get("/api/auswertung")
+    def auswerten():
+        with verbindung() as db:
+            return auswertung.rechne(monat.uebersicht(db))
 
     @app.get("/api/monat/{stichtag}")
     def monat_laden(stichtag: dt.date, neu: bool = False):

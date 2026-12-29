@@ -70,7 +70,7 @@ const fotoreihe = (ids, titel) => ids.length ? h("div", { klasse: "fotos" }, ids
     h("img", { src: "/api/foto/" + id, alt: "", loading: "lazy" })))) : null;
 
 /* ---------- Bereiche ---------- */
-const BEREICHE = { erfassen: ["Erfassen", zeigeMonat], verlauf: ["Monate", zeigeVerlauf], stamm: ["Zähler & Preise", zeigeStamm], daten: ["Daten", zeigeDaten] };
+const BEREICHE = { erfassen: ["Erfassen", zeigeMonat], verlauf: ["Monate", zeigeVerlauf], auswertung: ["Auswertung", zeigeAuswertung], stamm: ["Zähler & Preise", zeigeStamm], daten: ["Daten", zeigeDaten] };
 let bereich = "erfassen", aufruf = 0;
 function wechsle(name) {
   if (bereich === "erfassen" && name !== "erfassen" && ungespeichert() && !confirm("Es gibt nicht gespeicherte Eingaben. Trotzdem wechseln?")) return;

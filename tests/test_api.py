@@ -14,7 +14,7 @@ WEGE = [("GET", "/api/monate"), ("GET", "/api/monat/2026-04-01"), ("POST", "/api
         ("POST", "/api/preise/vorschau"), ("POST", "/api/import"), ("GET", "/api/export.xlsx"),
         ("GET", "/api/verlauf"), ("GET", "/api/status"), ("POST", "/api/abmelden"),
         ("GET", "/api/einstellungen"), ("PUT", "/api/einstellungen"), ("POST", "/api/einstellungen/test-nachricht"),
-        ("POST", "/api/einstellungen/test-postfach"), ("GET", "/api/mail/2026-04-01"), ("POST", "/api/mail/2026-04-01")]
+        ("POST", "/api/einstellungen/test-postfach"), ("GET", "/api/auswertung"), ("GET", "/api/mail/2026-04-01"), ("POST", "/api/mail/2026-04-01")]
 
 
 @pytest.fixture
@@ -204,3 +204,12 @@ def test_tausch_vorschau_berichtigen_und_zuruecknehmen(voll):
     assert next(z for z in voll.get("/api/zaehler").json() if z["nummer"] == "TEST-W2")["ende"] == 8
     assert voll.delete(f"/api/zaehlertausch/{nummer}").status_code == 200
     assert len(voll.get("/api/zaehler").json()) == vorher
+
+
+def test_auswertung(voll, ich):
+    e = voll.get("/api/auswertung").json()
+    assert e["jahr"] and e["werte"]["strom"] and e["kosten"]["ganz"] is not None
+
+
+def test_auswertung_ohne_daten(ich):
+    assert ich.get("/api/auswertung").json()["jahr"] is None
