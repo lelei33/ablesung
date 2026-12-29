@@ -24,11 +24,20 @@ def _mitternacht(datum: dt.date) -> dt.datetime:
 
 class HA:
     def __init__(self, url: str, token: str, client: httpx.Client | None = None):
+        self.wurzel = url.rstrip("/") + "/api/"
         self.url = url.rstrip("/") + "/api/services/recorder/get_statistics?return_response"
         self.kopf = {"Authorization": f"Bearer {token}"}
         self.client = client or httpx.Client(timeout=10)
         self.fehler: str | None = None
         self.ausgefallen = False        # nach dem ersten Ausfall nicht für jeden Sensor erneut warten
+
+    def pruefe_zugang(self) -> str:
+        """Kurzer Zustand für die Statusanzeige."""
+        try:
+            code = self.client.get(self.wurzel, headers=self.kopf).status_code
+        except (httpx.HTTPError, httpx.InvalidURL):
+            return "nicht erreichbar"
+        return "verbunden" if code == 200 else "Zugangsschlüssel abgelehnt" if code in (401, 403) else "nicht erreichbar"
 
     def _statistik(self, sensoren: list[str], von: dt.datetime, bis: dt.datetime, feld: str) -> dict | None:
         """{Sensor: [(Beginn, Wert)]} oder None, wenn HA nicht antwortet."""

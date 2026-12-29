@@ -82,3 +82,20 @@ def test_gegenprobe():
     assert gegenprobe(449.5, 454.6).code == "gegenprobe"
     assert gegenprobe(449.5, 454.6).stufe == "warnung"
     assert gegenprobe(90.9, 91.1) is None
+
+
+@pytest.mark.parametrize("code,text", [(200, "verbunden"), (401, "Zugangsschlüssel abgelehnt"), (502, "nicht erreichbar")])
+def test_zugang_pruefen(code, text):
+    ha = HA("http://ha.test", GEHEIM, httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(code))))
+    assert ha.pruefe_zugang() == text
+
+
+def test_nach_ausfall_wird_nicht_jeder_sensor_einzeln_abgewartet():
+    anfragen = []
+
+    def antwort(request):
+        anfragen.append(request)
+        raise httpx.ConnectTimeout("zu langsam")
+    ha = HA("http://ha.test", GEHEIM, httpx.Client(transport=httpx.MockTransport(antwort)))
+    ha.stand("sensor.a", D("2026-06-01")), ha.stand("sensor.b", D("2026-06-01"))
+    assert len(anfragen) == 1

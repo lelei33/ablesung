@@ -131,9 +131,17 @@ def preis_eintragen(db, preis: dict, monate_neu: list[dt.date], wer: str) -> int
 
 
 def ersparnis(db, monat: dt.date) -> float | None:
-    """Wert des selbst verbrauchten PV-Stroms zum Arbeitspreis brutto."""
-    eigen = zaehler.eigenverbrauch(db, monat, naechster(monat))
-    preis = gueltiger_preis(db, "strom", monat)
-    if eigen is None or preis is None:
+    """Wert des selbst verbrauchten PV-Stroms zum Arbeitspreis brutto.
+
+    Ohne hinterlegten Preis gilt der Durchschnitt aus dem festgehaltenen Rechnungsbetrag des Monats.
+    """
+    ende = naechster(monat)
+    eigen = zaehler.eigenverbrauch(db, monat, ende)
+    if eigen is None:
         return None
-    return eigen * preis["arbeit"] * (1 + preis["mwst"] / 100)
+    preis = gueltiger_preis(db, "strom", monat)
+    if preis:
+        return eigen * preis["arbeit"] * (1 + preis["mwst"] / 100)
+    fest = db.execute("SELECT arbeit FROM monatskosten WHERE monat=? AND art='strom'", (monat.isoformat(),)).fetchone()
+    bezug = zaehler.verbrauch(db, "strom", monat, ende)
+    return eigen * fest["arbeit"] / bezug if fest and fest["arbeit"] is not None and bezug else None

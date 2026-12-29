@@ -109,3 +109,10 @@ def test_ersparnis(db):
         monate(db, art, "2025-10-01", 0, ende)
     kosten.preis_eintragen(db, preis(arbeit=0.2, mwst=19), [], "web")
     assert kosten.ersparnis(db, D("2025-10-01")) == pytest.approx(300 * 0.2 * 1.19)
+
+
+def test_ersparnis_aus_rechnungsbetrag_wenn_kein_preis_da_ist(db):
+    for art, ende in (("pv", 400), ("einspeisung", 100), ("strom", 50)):
+        monate(db, art, "2025-10-01", 0, ende)
+    db.execute("INSERT INTO monatskosten VALUES('2025-10-01','strom',15,20,35,'excel')")
+    assert kosten.ersparnis(db, D("2025-10-01")) == pytest.approx(300 * 15 / 50)
