@@ -1,0 +1,21 @@
+# Private Daten gehören nie in dieses Repository
+*.xlsx
+*.pdf
+*.PDF
+*.jpg
+*.jpeg
+*.heic
+*.HEIC
+*.db
+*.db-wal
+*.db-shm
+data/
+startdaten*.json
+.env
+# Werkzeuge
+.venv/
+__pycache__/
+.pytest_cache/
+.superpowers/
+.claude/
+.DS_Store
