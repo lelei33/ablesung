@@ -46,9 +46,9 @@ def berechne(db, art: str, monat: dt.date) -> Kosten | None:
     return Kosten(arbeit, grund * steuer, arbeit + grund * steuer)
 
 
-def halte_fest(db, monat: dt.date, wer: str) -> None:
+def halte_fest(db, monat: dt.date, wer: str, arten: tuple[str, ...] = KOSTENARTEN) -> None:
     """Schreibt die berechneten Kosten eines Monats fest. Beträge aus Excel oder Rechnung bleiben unberührt."""
-    for art in KOSTENARTEN:
+    for art in arten:
         alt = db.execute("SELECT * FROM monatskosten WHERE monat=? AND art=?", (monat.isoformat(), art)).fetchone()
         neu = berechne(db, art, monat)
         if neu is None or (alt and alt["quelle"] != "berechnet"):
@@ -123,8 +123,10 @@ def preis_eintragen(db, preis: dict, monate_neu: list[dt.date], wer: str) -> int
             return (f"{z['arbeit']} + {z['grund']} je {z['grund_je']}, {z['mwst']} % MwSt., "
                     f"bis {z['bis'] or 'offen'}")
         protokolliere(db, wer, "preis", f"{p['art']} ab {p['ab']}", text(alt) if alt else None, text(p))
-    for monat in monate_neu:
-        halte_fest(db, monat, wer)
+    offen = db.execute("SELECT monat FROM monat WHERE fertig_am IS NOT NULL AND monat>=? AND monat NOT IN"
+                       " (SELECT monat FROM monatskosten WHERE art=?)", (p["ab"], p["art"])).fetchall()
+    for monat in {*monate_neu, *(dt.date.fromisoformat(z[0]) for z in offen)}:
+        halte_fest(db, monat, wer, (p["art"],))
     return nummer
 
 

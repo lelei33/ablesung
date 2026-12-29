@@ -28,15 +28,19 @@ class HA:
         self.kopf = {"Authorization": f"Bearer {token}"}
         self.client = client or httpx.Client(timeout=10)
         self.fehler: str | None = None
+        self.ausgefallen = False        # nach dem ersten Ausfall nicht für jeden Sensor erneut warten
 
     def _statistik(self, sensoren: list[str], von: dt.datetime, bis: dt.datetime, feld: str) -> dict | None:
         """{Sensor: [(Beginn, Wert)]} oder None, wenn HA nicht antwortet."""
+        if self.ausgefallen:
+            return None
         try:
             antwort = self.client.post(self.url, headers=self.kopf, json={
                 "start_time": von.isoformat(), "end_time": bis.isoformat(), "statistic_ids": sensoren,
                 "period": "hour", "types": [feld]})
             if antwort.status_code in (401, 403):
                 self.fehler = "Home Assistant lehnt den Zugangsschlüssel ab."
+                self.ausgefallen = True
                 return None
             antwort.raise_for_status()
             roh = antwort.json()["service_response"]["statistics"]
@@ -46,6 +50,7 @@ class HA:
             self.fehler = "Home Assistant ist nicht erreichbar."
         except (KeyError, TypeError, ValueError, AttributeError):
             self.fehler = "Home Assistant hat unverständlich geantwortet."
+        self.ausgefallen = True
         return None
 
     def stand(self, sensor: str, datum: dt.date) -> float | None:

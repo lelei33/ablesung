@@ -151,10 +151,21 @@ def stand_aus_fortlaufend(db, art: str, datum: dt.date, wert: float) -> float:
 
 
 def untergrenze(db, art: str, datum: dt.date) -> float | None:
-    """Kleinster möglicher Stand an diesem Tag: letzter Stand oder Anfangsstand des zuständigen Zählers."""
+    """Kleinster möglicher Stand an diesem Tag: letzter abgelesener Stand oder Anfangsstand des Zählers."""
     geraet = _zustaendig(db, art, datum)
     if geraet is None:
         return None
-    zeile = db.execute("SELECT max(stand) FROM ablesung WHERE zaehler_id=? AND datum<?",
+    zeile = db.execute("SELECT max(stand) FROM ablesung WHERE zaehler_id=? AND datum<? AND quelle<>'berechnet'",
                        (geraet["id"], datum.isoformat())).fetchone()
     return geraet["start"] if zeile[0] is None else zeile[0]
+
+
+def obergrenze(db, art: str, datum: dt.date) -> float | None:
+    """Größter möglicher Stand an diesem Tag, wenn es schon spätere Stände oder einen Endstand gibt."""
+    geraet = _zustaendig(db, art, datum)
+    if geraet is None:
+        return None
+    zeile = db.execute("SELECT min(stand) FROM ablesung WHERE zaehler_id=? AND datum>? AND quelle<>'berechnet'",
+                       (geraet["id"], datum.isoformat())).fetchone()
+    werte = [w for w in (zeile[0], geraet["ende"]) if w is not None]
+    return min(werte) if werte else None
