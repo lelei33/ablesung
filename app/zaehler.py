@@ -140,3 +140,21 @@ def autarkie(db, von: dt.date, bis: dt.date) -> float | None:
     if bezug is None or eigen is None or bezug + eigen <= 0:
         return None
     return 1 - bezug / (bezug + eigen)
+
+
+def stand_aus_fortlaufend(db, art: str, datum: dt.date, wert: float) -> float:
+    """Umkehrung von fortlaufend(): Stand auf dem Zähler, der an diesem Tag zuständig ist."""
+    geraet = _zustaendig(db, art, datum)
+    if geraet is None:
+        raise EingabeFehler(f"Für {ARTEN[art][0]} ist am {datum_text(datum)} kein Zähler angelegt.")
+    return wert - fortlaufend(db, art, datum, geraet["start"]) + geraet["start"]
+
+
+def untergrenze(db, art: str, datum: dt.date) -> float | None:
+    """Kleinster möglicher Stand an diesem Tag: letzter Stand oder Anfangsstand des zuständigen Zählers."""
+    geraet = _zustaendig(db, art, datum)
+    if geraet is None:
+        return None
+    zeile = db.execute("SELECT max(stand) FROM ablesung WHERE zaehler_id=? AND datum<?",
+                       (geraet["id"], datum.isoformat())).fetchone()
+    return geraet["start"] if zeile[0] is None else zeile[0]
