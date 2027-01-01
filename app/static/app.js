@@ -261,7 +261,7 @@ function maleFotosNeu(f) { const alt = $("fotos-" + f.art); if (alt) alt.replace
 function maleHandfeld(f) {
   return h("section", { klasse: "karte", id: "feld-" + f.art, "aria-label": f.name },
     h("div", { klasse: "zeile" }, h("div", null, h("h3", null, f.name), h("div", { klasse: "leise" }, f.nummer ? "Zähler " + f.nummer : "Kein Zähler angelegt")),
-      f.gespeichert ? marke(f) : null),
+      f.gespeichert ? marke(f) : f.pflicht ? null : h("span", { klasse: "marke" }, "freiwillig")),
     eingabefelder(f),
     h("div", { klasse: "leise abstand" }, f.letzter_stand === null ? "Noch kein früherer Stand" : `Letzter Stand ${zahl(f.letzter_stand)} am ${datum(f.letztes_datum)}`),
     h("div", { id: "verbrauch-" + f.art, klasse: "zahl" }, verbrauchstext(f)),

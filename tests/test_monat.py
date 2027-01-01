@@ -166,9 +166,28 @@ def test_pv_ablesung_knapp_unter_berechnetem_vormonat_ist_erlaubt(daten, ha):
     assert e["fehler"] == {} and stand(daten, "pv", D("2026-06-01"))["stand"] <= 1238
 
 
-def test_garten_nur_zum_1_februar_und_dort_pflicht(daten, ha):
-    assert "garten" not in [f["art"] for f in monat.maske(daten, ha, APRIL)["felder"]]
+def test_garten_in_jedem_monat_aber_nur_zum_1_februar_pflicht(daten, ha):
+    f = feld(monat.maske(daten, ha, APRIL), "garten")
+    assert (f["pflicht"], f["von_ha"]) == (False, False)
     assert feld(monat.maske(daten, ha, D("2027-02-01")), "garten")["pflicht"] is True
+
+
+def test_freiwilliges_gartenfeld_nur_mit_zaehler(daten, ha):
+    daten.execute("DELETE FROM ablesung WHERE zaehler_id=(SELECT id FROM zaehler WHERE art='garten')")
+    daten.execute("DELETE FROM zaehler WHERE art='garten'")
+    assert "garten" not in [f["art"] for f in monat.maske(daten, ha, APRIL)["felder"]]
+    assert "garten" in [f["art"] for f in monat.maske(daten, ha, D("2027-02-01"))["felder"]]
+
+
+def test_monat_ist_ohne_gartenstand_vollstaendig(daten, ha):
+    assert monat.speichere(daten, ha, APRIL, ALLES, 0, "web")["maske"]["fertig"] is True
+
+
+def test_gartenstand_laesst_sich_in_jedem_monat_speichern(daten, ha):
+    e = monat.speichere(daten, ha, APRIL, dict(garten=ein(9)), 0, "web")
+    f = feld(e["maske"], "garten")
+    assert e["fehler"] == {} and (f["wert"], f["gespeichert"], f["verbrauch"]) == (9, True, 5)
+    assert f["ablesung_id"] and e["maske"]["fertig"] is False
 
 
 def test_spaete_ablesung_wird_als_geschaetzt_gespeichert(daten, ha):

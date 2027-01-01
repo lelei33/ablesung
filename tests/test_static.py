@@ -28,3 +28,7 @@ def test_keine_stile_im_skript():
     for datei in STATIC.glob("*.js"):
         assert not re.search(r'\bstyle\s*=|\bstyle:\s*"(?!currency|percent)', datei.read_text("utf-8")), datei
     assert "style=" not in (STATIC / "index.html").read_text("utf-8")
+
+
+def test_freiwillige_felder_sind_gekennzeichnet():
+    assert '"freiwillig"' in (STATIC / "app.js").read_text("utf-8")

@@ -24,6 +24,8 @@ Beides wird in der App unter **Daten** eingerichtet und lässt sich dort testen.
 - **Erinnerung:** Am 1. ab 8 Uhr kommt eine Nachricht über die Home-Assistant-App aufs Handy, am 3. noch einmal, falls etwas fehlt. Das Gerät heißt wie die Aktion in Home Assistant ohne `notify.`, zum Beispiel `mobile_app_mein_handy`.
 - **Mail:** Zum 1. Februar, 1. April und 1. Oktober legt die App nach dem Speichern einen Entwurf mit Zählerständen und Fotos in den Entwurfsordner. Sie verschickt nie selbst eine Mail.
 
+Der Stand des Gartenwasserzählers ist nur zum 1. Februar nötig. In allen anderen Monaten ist er freiwillig.
+
 ## Auswertung
 
 Die Seite **Auswertung** zeigt Kennzahlen des laufenden Jahres, einen Jahresvergleich je Messwert, Herkunft und Verwendung des Stroms, den PV-Ertrag aller Monate, die Kosten pro Jahr und alle Fotos. Verglichen werden immer nur Monate, für die es in beiden Jahren Werte gibt.

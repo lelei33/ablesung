@@ -32,7 +32,7 @@ def _version(db, monat: dt.date):
 
 def _menge(db, art: str, stichtag: dt.date, stand: float) -> float | None:
     von = kosten.voriger(stichtag)
-    if art == "garten":         # nur einmal im Jahr abgelesen: Verbrauch seit der letzten Ablesung
+    if art == "garten":         # nicht jeden Monat abgelesen: Verbrauch seit der letzten Ablesung
         letzter = zaehler.letzter_vor(db, art, stichtag)
         von = dt.date.fromisoformat(letzter["datum"]) if letzter else von
     vorher, nachher = (zaehler.fortlaufend(db, art, von),
@@ -125,7 +125,9 @@ def maske(db, ha, stichtag: dt.date, neu_laden: bool = False) -> dict:
     _pruefe_stichtag(stichtag)
     monat, sensoren, pflicht = kosten.voriger(stichtag), hole(db, "ha", {}), pflichtarten(stichtag)
     version, fertig = _version(db, monat)
-    arten = [*HA_ZAEHLER, "pv", "wasser", "waerme"] + (["garten"] if "garten" in pflicht else [])
+    arten = [*HA_ZAEHLER, "pv", "wasser", "waerme"]
+    if "garten" in pflicht or zaehler._zustaendig(db, "garten", stichtag):      # sonst freiwillig
+        arten.append("garten")
     felder = [_zaehlerfeld(db, ha, sensoren, a, stichtag, a in pflicht, neu_laden) for a in arten]
     felder += [_mengenfeld(db, ha, sensoren, a, stichtag, neu_laden) for a in MENGEN]
     offen = any(f["von_ha"] and f["wert"] is None for f in felder)
@@ -161,7 +163,7 @@ def speichere(db, ha, stichtag: dt.date, eingaben: dict, version: int, wer: str)
     _pruefe_stichtag(stichtag)
     if stichtag > dt.date.today():
         raise EingabeFehler("Dieser Stichtag liegt in der Zukunft.")
-    erlaubt = {*pflichtarten(stichtag), "pv", *MENGEN}
+    erlaubt = {*pflichtarten(stichtag), "pv", "garten", *MENGEN}
     if set(eingaben) - erlaubt:
         raise EingabeFehler("Für diesen Monat wurden unbekannte Werte geschickt.")
     # Alles aus HA holen, bevor die Datenbank gesperrt wird
