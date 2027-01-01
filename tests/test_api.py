@@ -213,3 +213,11 @@ def test_auswertung(voll, ich):
 
 def test_auswertung_ohne_daten(ich):
     assert ich.get("/api/auswertung").json()["jahr"] is None
+
+
+def test_preisliste_nennt_auch_den_bruttopreis(ich):
+    preis = dict(art="strom", ab="2027-01-01", bis=None, arbeit=0.2, grund=100, grund_je="jahr", mwst=19, quelle=None)
+    assert ich.post("/api/preise", json=dict(preis=preis, monate_neu=[])).status_code == 200
+    p = next(p for p in ich.get("/api/preise").json() if p["ab"] == "2027-01-01")
+    assert (p["arbeit"], p["grund"]) == (0.2, 100)
+    assert (p["arbeit_brutto"], p["grund_brutto"]) == (0.238, 119)

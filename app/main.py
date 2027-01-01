@@ -326,7 +326,8 @@ def erstelle(umgebung: dict, hintergrund: bool = True) -> FastAPI:
     @app.get("/api/preise")
     def preisliste():
         with verbindung() as db:
-            return [dict(p, name=zaehler.ARTEN[p["art"]][0], einheit=zaehler.ARTEN[p["art"]][1])
+            return [dict(p, name=zaehler.ARTEN[p["art"]][0], einheit=zaehler.ARTEN[p["art"]][1],
+                         **{f"{k}_brutto": round(p[k] * (1 + p["mwst"] / 100), 6) for k in ("arbeit", "grund")})
                     for p in db.execute("SELECT * FROM preis ORDER BY art, ab DESC")]
 
     @app.post("/api/preise")

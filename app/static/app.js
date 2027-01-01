@@ -400,7 +400,7 @@ const FOLGE = ["wasser", "garten", "waerme", "strom", "einspeisung", "pv"];
 async function zeigeStamm(aktuell) {
   const [zaehler, preise] = await Promise.all([api("zaehler"), api("preise")]);
   if (!aktuell()) return;
-  const cent = (p) => `${zahl(p.arbeit, 6)} € je ${p.einheit}`;
+  const preistext = (p, arbeit, grund) => `${arbeit} € je ${p.einheit}, Grundpreis ${euro(grund)} je ${p.grund_je === "jahr" ? "Jahr" : "Monat"}`;
   fuelle(inhalt, h("h1", null, "Zähler & Preise"), h("h2", null, "Zähler"),
     ...zaehler.filter((z) => !z.ausgebaut).sort((a, b) => FOLGE.indexOf(a.art) - FOLGE.indexOf(b.art)).map((z) => {
       const alte = zaehler.filter((a) => a.art === z.art && a.ausgebaut), davor = alte.find((a) => a.ausgebaut === z.eingebaut);
@@ -411,12 +411,13 @@ async function zeigeStamm(aktuell) {
           h("button", { type: "button", klasse: "link", onclick: () => zeigeNummer(z) }, "Nummer ändern"),
           davor ? h("button", { type: "button", klasse: "link", onclick: () => zeigeTausch(z, { id: z.id, am: z.eingebaut, ende: davor.ende, nummer: z.nummer, start: z.start }) }, "Letzten Tausch berichtigen") : null));
     }),
-    h("div", { klasse: "zeile" }, h("h2", null, "Preise netto"), h("button", { type: "button", onclick: zeigePreis }, "Neuer Preis")),
+    h("div", { klasse: "zeile" }, h("h2", null, "Preise"), h("button", { type: "button", onclick: zeigePreis }, "Neuer Preis")),
     ...["strom", "waerme", "wasser", "einspeisung"].map((art) => {
       const liste = preise.filter((p) => p.art === art);
       return liste.length ? h("details", { klasse: "karte", open: true }, h("summary", null, h("strong", null, liste[0].name)),
-        h("div", null, liste.map((p, i) => h("div", { klasse: i ? "trenner" : null }, h("div", null, `${cent(p)}, Grundpreis ${euro(p.grund)} je ${p.grund_je === "jahr" ? "Jahr" : "Monat"}`),
-          h("div", { klasse: "leise" }, `${datum(p.ab)} bis ${p.bis ? datum(p.bis) : "auf Weiteres"}, ${zahl(p.mwst)} % MwSt.${p.quelle ? ", " + p.quelle : ""}`))))) : null;
+        h("div", null, liste.map((p, i) => h("div", { klasse: i ? "trenner" : null }, h("div", null, (p.mwst ? "Brutto: " : "") + preistext(p, zahl(p.arbeit_brutto, p.mwst ? 4 : 6), p.grund_brutto)),
+          p.mwst ? h("div", null, "Netto: " + preistext(p, zahl(p.arbeit, 6), p.grund)) : null,
+          h("div", { klasse: "leise" }, `${datum(p.ab)} bis ${p.bis ? datum(p.bis) : "auf Weiteres"}, ${p.mwst ? zahl(p.mwst) + " % MwSt." : "keine MwSt. aufgeschlagen"}${p.quelle ? ", " + p.quelle : ""}`))))) : null;
     }));
 }
 function zeigeNummer(z) {
